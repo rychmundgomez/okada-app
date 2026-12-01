@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
+import '../../core/push_service.dart';
 import '../admin/admin_dashboard_screen.dart';
 import '../admin/rider_approvals_screen.dart';
 import '../customer/customer_home_screen.dart';
@@ -45,7 +46,10 @@ class HomeScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
-            onPressed: () => supabase.auth.signOut(),
+            onPressed: () async {
+              await PushService.unregister();
+              await supabase.auth.signOut();
+            },
           ),
         ],
       ),

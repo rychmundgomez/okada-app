@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
+import '../../core/push_service.dart';
 import 'home_screen.dart';
 
 /// Loads the signed-in user's profile, asks for a name on first login,
@@ -14,6 +15,12 @@ class AppGate extends StatefulWidget {
 
 class _AppGateState extends State<AppGate> {
   late Future<Map<String, dynamic>> _profile = _load();
+
+  @override
+  void initState() {
+    super.initState();
+    PushService.init();
+  }
 
   Future<Map<String, dynamic>> _load() => supabase
       .from('profiles')
