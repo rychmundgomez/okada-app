@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
+import '../admin/admin_dashboard_screen.dart';
 import '../admin/rider_approvals_screen.dart';
 import '../customer/customer_home_screen.dart';
+import '../history/ride_history_screen.dart';
+import '../rider/rider_home_screen.dart';
 import '../rider/rider_registration_screen.dart';
 
-/// Placeholder shell. Next steps replace the body:
-///  customer -> map + request ride, rider -> online toggle + offers.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.profile, required this.onRefresh});
 
@@ -24,6 +25,19 @@ class HomeScreen extends StatelessWidget {
       onRefresh();
     }
 
+    Widget primary(IconData icon, String label, Widget screen) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FilledButton.icon(onPressed: () => open(screen), icon: Icon(icon), label: Text(label)),
+        );
+
+    Widget secondary(IconData icon, String label, Widget screen) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: OutlinedButton.icon(onPressed: () => open(screen), icon: Icon(icon), label: Text(label)),
+        );
+
+    final isAdmin = role == 'admin';
+    final isRider = role == 'rider';
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('OKADA'),
@@ -36,34 +50,28 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Hello ${profile['full_name']} ($role)', textAlign: TextAlign.center),
+              Text('Hello ${profile['full_name']}', textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 24),
-              if (role == 'customer' || role == 'rider') ...[
-                FilledButton.icon(
-                  onPressed: () => open(const CustomerHomeScreen()),
-                  icon: const Icon(Icons.local_taxi),
-                  label: const Text('Request a ride'),
+              if (isAdmin) ...[
+                primary(Icons.dashboard, 'Dashboard', const AdminDashboardScreen()),
+                primary(Icons.verified_user, 'Rider approvals', const RiderApprovalsScreen()),
+              ] else ...[
+                if (isRider) primary(Icons.two_wheeler, 'Go online and get rides', const RiderHomeScreen()),
+                primary(Icons.local_taxi, 'Request a ride', const CustomerHomeScreen()),
+                secondary(Icons.history, 'My rides', RideHistoryScreen(asRider: isRider)),
+                secondary(
+                  Icons.badge,
+                  isRider ? 'My rider account' : 'Become a rider',
+                  const RiderRegistrationScreen(),
                 ),
-                const SizedBox(height: 12),
               ],
-              if (role == 'admin')
-                FilledButton.icon(
-                  onPressed: () => open(const RiderApprovalsScreen()),
-                  icon: const Icon(Icons.verified_user),
-                  label: const Text('Rider approvals'),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: () => open(const RiderRegistrationScreen()),
-                  icon: const Icon(Icons.two_wheeler),
-                  label: Text(role == 'rider' ? 'My rider account' : 'Become a rider'),
-                ),
             ],
           ),
         ),
