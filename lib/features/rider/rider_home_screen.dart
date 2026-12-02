@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -7,7 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/widgets.dart';
-import '../history/ride_history_screen.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 import 'rider_registration_screen.dart';
 import '../../core/route_line.dart';
 
@@ -41,8 +43,13 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   Map<String, dynamic>? _customer;
   String? _customerFor;
   String? _payFor;
+  String? _statsFor;
   bool _paid = false;
   final Set<String> _dismissed = {};
+
+  // Earnings (completed trips), index 6 = today.
+  List<double> _daily = List.filled(7, 0);
+  int _tripsToday = 0;
 
   @override
   void initState() {
@@ -73,6 +80,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       if (rider != null) {
         _online = rider['is_online'] == true;
         _watch();
+        _loadStats();
         if (_online) _startLocationUpdates();
       }
     } catch (_) {
@@ -163,6 +171,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     setState(() => _ride = ride);
     if (ride == null) return;
 
+    if (ride['status'] == 'completed' && ride['id'] != _statsFor) {
+      _statsFor = ride['id'] as String;
+      _loadStats();
+    }
     final customerId = ride['customer_id'] as String;
     if (customerId != _customerFor) {
       _customerFor = customerId;
@@ -180,6 +192,37 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         if (mounted) setState(() => _paid = payments.any((p) => p['status'] == 'paid'));
       }, onError: (_) {});
     }
+  }
+
+  Future<void> _loadStats() async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final since = today.subtract(const Duration(days: 6));
+      final rows = await supabase
+          .from('rides')
+          .select('rider_amount, updated_at')
+          .eq('rider_id', _uid)
+          .eq('status', 'completed')
+          .gte('updated_at', since.toUtc().toIso8601String());
+      final daily = List<double>.filled(7, 0);
+      var trips = 0;
+      for (final r in rows) {
+        final d = DateTime.tryParse('${r['updated_at']}')?.toLocal();
+        if (d == null) continue;
+        final day = DateTime(d.year, d.month, d.day);
+        final i = 6 - today.difference(day).inDays;
+        if (i < 0 || i > 6) continue;
+        daily[i] += num.tryParse('${r['rider_amount']}')?.toDouble() ?? 0;
+        if (i == 6) trips++;
+      }
+      if (mounted) {
+        setState(() {
+          _daily = daily;
+          _tripsToday = trips;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadCustomer(String id) async {
@@ -316,40 +359,59 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+
   // ------------------------------------------------------------------- build
+
+  static const _activeStatuses = ['assigned', 'arriving', 'in_progress'];
+  static const _tabular = [FontFeature.tabularFigures()];
+
+  bool get _hasActiveRide => _ride != null && _activeStatuses.contains(_ride!['status']);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Rider'),
-        actions: [
-          IconButton(
-            tooltip: 'My rides',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const RideHistoryScreen(asRider: true)),
-            ),
-          ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _rider == null
-              ? _notRegistered()
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _statusCard(),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      body: SafeArea(
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.all(20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Skeleton(width: 120, height: 14),
+                  SizedBox(height: 12),
+                  Skeleton(width: 200, height: 40),
+                  SizedBox(height: 20),
+                  Skeleton(height: 44),
+                  SizedBox(height: 24),
+                  Skeleton(height: 56),
+                  SizedBox(height: 12),
+                  Skeleton(height: 56),
+                ]),
+              )
+            : _rider == null
+                ? _notRegistered()
+                : Column(children: [
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+                        children: [
+                          ..._body(),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(children: [
+                                Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.error),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                                ),
+                              ]),
+                            ),
+                          _earnings(),
+                        ],
                       ),
-                    const SizedBox(height: 12),
-                    ..._body(),
-                  ],
-                ),
+                    ),
+                    _statusBar(),
+                  ]),
+      ),
     );
   }
 
@@ -360,7 +422,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_error ?? 'You are not registered as a rider yet.', textAlign: TextAlign.center),
+            const Icon(Icons.two_wheeler, size: 48, color: OkadaColors.terracotta),
+            const SizedBox(height: 12),
+            Text(_error ?? 'You are not registered as a rider yet.',
+                textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () async {
@@ -378,21 +443,96 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     );
   }
 
-  Widget _statusCard() {
+  /// Bottom bar, like Bolt's "Go online": the one primary action of this tab.
+  Widget _statusBar() {
     final status = _rider!['status'] as String;
     final approved = status == 'approved';
-    final hasActiveRide = _ride != null && const ['assigned', 'arriving', 'in_progress'].contains(_ride!['status']);
-    return Card(
-      child: SwitchListTile(
-        title: Text(_online ? 'You are online' : 'You are offline'),
-        subtitle: Text(
-          approved
-              ? (_online ? 'Keep this screen open to receive rides.' : 'Go online to receive ride requests.')
-              : 'Account status: $status. You can go online once approved.',
+    final t = Theme.of(context).textTheme;
+
+    Widget inner;
+    if (!approved) {
+      inner = Row(children: [
+        const Icon(Icons.hourglass_top, color: OkadaColors.ochre),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            status == 'pending'
+                ? 'Account pending approval. You can go online once approved.'
+                : 'Account $status. Contact support.',
+            style: t.bodyMedium,
+          ),
         ),
-        value: _online,
-        onChanged: _busy || !approved || (hasActiveRide && _online) ? null : _setOnline,
+      ]);
+    } else if (!_online) {
+      inner = FilledButton.icon(
+        icon: const Icon(Icons.power_settings_new),
+        onPressed: _busy ? null : () => _setOnline(true),
+        label: const Text('Go online'),
+      );
+    } else {
+      inner = Container(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        decoration: BoxDecoration(color: OkadaColors.ink, borderRadius: BorderRadius.circular(32)),
+        child: Row(children: [
+          LiveDot(color: _hasActiveRide ? OkadaColors.ochre : const Color(0xFF9DB05A)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _hasActiveRide ? 'On a trip' : 'Online · waiting for rides',
+              style: const TextStyle(color: OkadaColors.sand, fontWeight: FontWeight.w700),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: OkadaColors.sand, minimumSize: const Size(48, 48)),
+            onPressed: _busy || _hasActiveRide ? null : () => _setOnline(false),
+            child: const Text('Go offline'),
+          ),
+        ]),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      decoration: const BoxDecoration(
+        color: OkadaColors.sand,
+        border: Border(top: BorderSide(color: OkadaColors.line)),
       ),
+      child: inner,
+    );
+  }
+
+  Widget _earnings() {
+    final t = Theme.of(context).textTheme;
+    final today = _daily[6], yesterday = _daily[5];
+    final week = _daily.fold<double>(0, (a, b) => a + b);
+    final rating = int.tryParse('${_rider!['rating_count']}') ?? 0;
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: OkadaColors.card,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: OkadaColors.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Earned today', style: t.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+        const SizedBox(height: 4),
+        Text(cedi(today), style: t.displaySmall?.copyWith(fontFeatures: _tabular)),
+        const SizedBox(height: 2),
+        Text('${cedi(yesterday)} yesterday', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+        const SizedBox(height: 16),
+        Sparkbars(values: _daily),
+        const SizedBox(height: 6),
+        Text('Last 7 days', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+        const Divider(height: 28),
+        InfoRow(icon: Icons.receipt_long_outlined, title: 'Trips today', value: '$_tripsToday'),
+        InfoRow(icon: Icons.calendar_view_week_outlined, title: 'Earned in 7 days', value: cedi(week)),
+        InfoRow(
+          icon: Icons.star_outline,
+          title: 'Rating',
+          value: rating == 0 ? 'New rider' : '${_rider!['rating_avg']} (${rating})',
+        ),
+      ]),
     );
   }
 
@@ -401,81 +541,90 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final status = ride?['status'] as String?;
 
     // An active trip always comes first.
-    if (ride != null && const ['assigned', 'arriving', 'in_progress'].contains(status)) {
-      return [_tripCard(ride)];
-    }
+    if (ride != null && _activeStatuses.contains(status)) return [_tripCard(ride), const SizedBox(height: 16)];
 
     // Just finished trip: collect payment, then rate.
     if (ride != null &&
         status == 'completed' &&
         !_dismissed.contains(ride['id']) &&
         isRecent(ride['updated_at'] as String?, const Duration(hours: 12))) {
-      return [_completedCard(ride)];
+      return [_completedCard(ride), const SizedBox(height: 16)];
     }
 
     final offer = _currentOffer;
-    if (offer != null) return [_offerCard(offer)];
-
-    return [
-      Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          _online ? 'Waiting for ride requests...' : 'You are offline.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-      ),
-    ];
+    if (offer != null) return [_offerCard(offer), const SizedBox(height: 16)];
+    return [];
   }
 
+  Widget _panelCard({required Widget child, Color? color}) => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: color ?? OkadaColors.card,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: OkadaColors.line),
+        ),
+        child: child,
+      );
+
   Widget _offerCard(Map<String, dynamic> offer) {
+    final t = Theme.of(context).textTheme;
     final ride = _offerRides[offer['ride_id']]!;
     final exp = DateTime.parse(offer['expires_at'] as String);
-    final secondsLeft = exp.difference(DateTime.now()).inSeconds.clamp(0, 99);
+    final secondsLeft = exp.difference(DateTime.now()).inSeconds.clamp(0, 20);
     final fare = num.tryParse('${ride['fare_estimate']}') ?? 0;
     final rate = num.tryParse('${ride['commission_rate']}') ?? 0;
     final earn = fare - (fare * rate);
-    return Card(
-      color: Theme.of(context).colorScheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(children: [
-              Expanded(child: Text('New ride request', style: Theme.of(context).textTheme.titleMedium)),
-              Text('${secondsLeft}s'),
-            ]),
-            const SizedBox(height: 8),
-            Text('Pickup: ${ride['pickup_address'] ?? 'Pin on map'}'),
-            Text('Drop-off: ${ride['dropoff_address'] ?? 'Pin on map'}'),
-            const SizedBox(height: 8),
-            Text('${ride['distance_km']} km · about ${(num.tryParse('${ride['duration_min']}') ?? 0).round()} min'),
-            Text('Fare ${cedi(fare)} · You earn about ${cedi(earn)}',
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => _declineOffer(offer),
-                  child: const Text('Decline'),
-                ),
+    return _panelCard(
+      color: OkadaColors.sand,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text('New ride request', style: t.titleMedium)),
+          SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(alignment: Alignment.center, children: [
+              CircularProgressIndicator(
+                value: secondsLeft / 20,
+                strokeWidth: 4,
+                color: OkadaColors.terracotta,
+                backgroundColor: OkadaColors.oat,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: _busy ? null : () => _acceptOffer(offer),
-                  child: const Text('Accept'),
-                ),
-              ),
+              Text('$secondsLeft', style: t.titleSmall?.copyWith(fontFeatures: _tabular)),
             ]),
-          ],
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Text('You earn about', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+        Text(cedi(earn), style: t.displaySmall?.copyWith(fontFeatures: _tabular)),
+        Text(
+          'Fare ${cedi(fare)} · ${ride['distance_km']} km · about ${(num.tryParse('${ride['duration_min']}') ?? 0).round()} min',
+          style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft),
         ),
-      ),
+        const SizedBox(height: 14),
+        RouteRows(pickup: '${ride['pickup_address'] ?? 'Pin on map'}', dropoff: '${ride['dropoff_address'] ?? 'Pin on map'}'),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _busy ? null : () => _declineOffer(offer),
+              child: const Text('Decline'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 2,
+            child: FilledButton(
+              onPressed: _busy ? null : () => _acceptOffer(offer),
+              child: const Text('Accept'),
+            ),
+          ),
+        ]),
+      ]),
     );
   }
 
   Widget _tripCard(Map<String, dynamic> ride) {
+    final t = Theme.of(context).textTheme;
     final status = ride['status'] as String;
     final title = switch (status) {
       'assigned' => 'Ride accepted',
@@ -489,108 +638,101 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     };
     final heading = status == 'in_progress';
     final phone = _customer?['phone'] as String?;
+    final name = '${_customer?['full_name'] ?? 'Customer'}';
     final fare = num.tryParse('${ride['fare_estimate']}') ?? 0;
     final rate = num.tryParse('${ride['commission_rate']}') ?? 0;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            TripStepper(status: status),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const CircleAvatar(child: Icon(Icons.person)),
-              title: Text(_customer?['full_name'] ?? 'Customer'),
-              subtitle: Text(phone ?? ''),
-              trailing: phone == null
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.call),
-                      onPressed: () => _open(Uri(scheme: 'tel', path: phone)),
-                    ),
-            ),
-            Text('Pickup: ${ride['pickup_address'] ?? 'Pin on map'}'),
-            Text('Drop-off: ${ride['dropoff_address'] ?? 'Pin on map'}'),
-            const SizedBox(height: 8),
-            Text('Fare ${cedi(fare)} · You earn about ${cedi(fare - fare * rate)}'),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.navigation),
-              label: Text(heading ? 'Navigate to drop-off' : 'Navigate to pickup'),
-              onPressed: () => heading
-                  ? _navigateTo(_num(ride['dropoff_lat']), _num(ride['dropoff_lng']))
-                  : _navigateTo(_num(ride['pickup_lat']), _num(ride['pickup_lng'])),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _busy ? null : () => _advance(action.$2),
-              child: Text(action.$1),
-            ),
-            if (status != 'in_progress')
-              TextButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
-          ],
+    return _panelCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: t.headlineSmall),
+        const SizedBox(height: 12),
+        Row(children: [
+          Avatar(name: name, size: 48),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: t.titleSmall),
+              Text('You earn about ${cedi(fare - fare * rate)}',
+                  style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+            ]),
+          ),
+          if (phone != null)
+            RoundButton(icon: Icons.call, label: 'Call customer', onPressed: () => _open(Uri(scheme: 'tel', path: phone))),
+        ]),
+        const SizedBox(height: 12),
+        TripStepper(status: status),
+        const SizedBox(height: 8),
+        RouteRows(pickup: '${ride['pickup_address'] ?? 'Pin on map'}', dropoff: '${ride['dropoff_address'] ?? 'Pin on map'}'),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.navigation_outlined),
+          label: Text(heading ? 'Navigate to drop-off' : 'Navigate to pickup'),
+          onPressed: () => heading
+              ? _navigateTo(_num(ride['dropoff_lat']), _num(ride['dropoff_lng']))
+              : _navigateTo(_num(ride['pickup_lat']), _num(ride['pickup_lng'])),
         ),
-      ),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _busy ? null : () => _advance(action.$2),
+          child: Text(action.$1),
+        ),
+        if (status != 'in_progress')
+          TextButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
+      ]),
     );
   }
 
   double? _num(Object? v) => v == null ? null : double.tryParse('$v');
 
   Widget _completedCard(Map<String, dynamic> ride) {
+    final t = Theme.of(context).textTheme;
     final fare = num.tryParse('${ride['fare_final'] ?? ride['fare_estimate']}') ?? 0;
     final commission = num.tryParse('${ride['commission_amount'] ?? 0}') ?? 0;
     final earned = num.tryParse('${ride['rider_amount'] ?? 0}') ?? 0;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Trip complete', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text('Fare: ${cedi(fare)}'),
-            Text('OKADA commission: ${cedi(commission)}'),
-            Text('Your earnings: ${cedi(earned)}', style: Theme.of(context).textTheme.titleSmall),
-            const Divider(height: 24),
-            if (!_paid) ...[
-              Text('Collect ${cedi(fare)} from the customer.'),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _busy ? null : () => _confirmPayment('cash'),
-                    child: const Text('Cash received'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _busy ? null : () => _confirmPayment('mobile_money'),
-                    child: const Text('MoMo received'),
-                  ),
-                ),
-              ]),
-            ] else ...[
-              const Text('Payment recorded ✓'),
-              const SizedBox(height: 12),
-              RatePanel(
-                key: ValueKey(ride['id']),
-                rideId: ride['id'] as String,
-                rateeId: ride['customer_id'] as String,
-                title: 'Rate the customer',
-                onDone: () {
-                  if (mounted) setState(() => _dismissed.add(ride['id'] as String));
-                },
+    return _panelCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text('Trip complete', style: t.headlineSmall)),
+          _paid
+              ? const StatusPill(label: 'Paid', color: OkadaColors.moss, icon: Icons.check_circle_outline)
+              : const StatusPill(label: 'Collect payment', color: OkadaColors.ochre, icon: Icons.schedule),
+        ]),
+        const SizedBox(height: 8),
+        Text('You earned', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+        Text(cedi(earned), style: t.displaySmall?.copyWith(fontFeatures: _tabular)),
+        const SizedBox(height: 8),
+        InfoRow(icon: Icons.payments_outlined, title: 'Fare', value: cedi(fare)),
+        InfoRow(icon: Icons.percent, title: 'OKADA commission', value: cedi(commission)),
+        const Divider(height: 24),
+        if (!_paid) ...[
+          Text('Collect ${cedi(fare)} from the customer.', style: t.titleSmall),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _busy ? null : () => _confirmPayment('cash'),
+                child: const Text('Cash received'),
               ),
-            ],
-          ],
-        ),
-      ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: _busy ? null : () => _confirmPayment('mobile_money'),
+                child: const Text('MoMo received'),
+              ),
+            ),
+          ]),
+        ] else
+          RatePanel(
+            key: ValueKey(ride['id']),
+            rideId: ride['id'] as String,
+            rateeId: ride['customer_id'] as String,
+            title: 'Rate the customer',
+            onDone: () {
+              if (mounted) setState(() => _dismissed.add(ride['id'] as String));
+            },
+          ),
+      ]),
     );
   }
 }

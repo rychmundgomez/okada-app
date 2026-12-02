@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../../core/config.dart';
-import '../../core/push_service.dart';
-import '../../core/theme.dart';
+import '../account/account_screen.dart';
 import '../admin/admin_dashboard_screen.dart';
 import '../admin/rider_approvals_screen.dart';
 import '../customer/customer_home_screen.dart';
 import '../history/ride_history_screen.dart';
 import '../rider/rider_home_screen.dart';
-import '../rider/rider_registration_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+/// App shell: bottom navigation with 3-4 destinations depending on role.
+/// Tabs are built the first time they are opened and then kept alive, so the
+/// map and the rider's live state survive switching tabs.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.profile, required this.onRefresh});
 
   final Map<String, dynamic> profile;
@@ -18,139 +18,82 @@ class HomeScreen extends StatelessWidget {
   /// Reloads the profile (role can change after rider registration).
   final VoidCallback onRefresh;
 
-  /// "RICHMOND MAKAFUI GAMOR" -> "Richmond"
-  String _firstName() {
-    final full = ('${profile['full_name'] ?? ''}').trim();
-    if (full.isEmpty) return '';
-    final first = full.split(RegExp(r'\s+')).first.toLowerCase();
-    return first[0].toUpperCase() + first.substring(1);
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final role = profile['role'] as String;
-    final isAdmin = role == 'admin';
-    final isRider = role == 'rider';
-    final roleLabel = switch (role) {
-      'admin' => 'Admin',
-      'rider' => 'Rider',
-      _ => 'Customer',
-    };
-
-    Future<void> open(Widget screen) async {
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-      onRefresh();
-    }
-
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-          children: [
-            Row(children: [
-              Text('OKADA', style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 2)),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Sign out',
-                icon: const Icon(Icons.logout),
-                onPressed: () async {
-                  await PushService.unregister();
-                  await supabase.auth.signOut();
-                },
-              ),
-            ]),
-            const SizedBox(height: 40),
-            Text('Hello, ${_firstName()}', style: theme.textTheme.displaySmall),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(color: OkadaColors.oat, borderRadius: BorderRadius.circular(20)),
-                child: Text(roleLabel, style: theme.textTheme.labelLarge),
-              ),
-            ),
-            const SizedBox(height: 40),
-            if (isAdmin) ...[
-              _Tile(
-                icon: Icons.dashboard_outlined,
-                label: 'Dashboard',
-                primary: true,
-                onTap: () => open(const AdminDashboardScreen()),
-              ),
-              _Tile(
-                icon: Icons.verified_user_outlined,
-                label: 'Rider approvals',
-                onTap: () => open(const RiderApprovalsScreen()),
-              ),
-            ] else ...[
-              _Tile(
-                icon: Icons.local_taxi_outlined,
-                label: 'Request a ride',
-                primary: true,
-                onTap: () => open(const CustomerHomeScreen()),
-              ),
-              if (isRider)
-                _Tile(
-                  icon: Icons.two_wheeler,
-                  label: 'Go online and get rides',
-                  onTap: () => open(const RiderHomeScreen()),
-                ),
-              _Tile(
-                icon: Icons.history,
-                label: 'My rides',
-                onTap: () => open(RideHistoryScreen(asRider: isRider)),
-              ),
-              _Tile(
-                icon: Icons.badge_outlined,
-                label: isRider ? 'My rider account' : 'Become a rider',
-                onTap: () => open(const RiderRegistrationScreen()),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile({required this.icon, required this.label, required this.onTap, this.primary = false});
-
-  final IconData icon;
+class _Tab {
+  const _Tab(this.label, this.icon, this.selectedIcon, this.build);
   final String label;
-  final VoidCallback onTap;
-  final bool primary;
+  final IconData icon;
+  final IconData selectedIcon;
+  final Widget Function() build;
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _index = 0;
+  final Set<int> _opened = {0};
+  int _historyVersion = 0;
+
+  String get _role => widget.profile['role'] as String;
+
+  List<_Tab> get _tabs {
+    final account = _Tab(
+      'Account',
+      Icons.person_outline,
+      Icons.person,
+      () => AccountScreen(profile: widget.profile, onRefresh: widget.onRefresh),
+    );
+    switch (_role) {
+      case 'admin':
+        return [
+          _Tab('Dashboard', Icons.dashboard_outlined, Icons.dashboard, () => const AdminDashboardScreen()),
+          _Tab('Approvals', Icons.verified_user_outlined, Icons.verified_user, () => const RiderApprovalsScreen()),
+          account,
+        ];
+      case 'rider':
+        return [
+          _Tab('Ride', Icons.local_taxi_outlined, Icons.local_taxi, () => const CustomerHomeScreen()),
+          _Tab('Drive', Icons.two_wheeler_outlined, Icons.two_wheeler, () => const RiderHomeScreen()),
+          _Tab('Trips', Icons.receipt_long_outlined, Icons.receipt_long,
+              () => RideHistoryScreen(key: ValueKey(_historyVersion), asRider: true)),
+          account,
+        ];
+      default:
+        return [
+          _Tab('Ride', Icons.local_taxi_outlined, Icons.local_taxi, () => const CustomerHomeScreen()),
+          _Tab('Rides', Icons.receipt_long_outlined, Icons.receipt_long,
+              () => RideHistoryScreen(key: ValueKey(_historyVersion), asRider: false)),
+          account,
+        ];
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final fg = primary ? OkadaColors.sand : OkadaColors.ink;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Material(
-        color: primary ? OkadaColors.moss : OkadaColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-          side: primary ? BorderSide.none : const BorderSide(color: OkadaColors.line),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(28),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-            child: Row(children: [
-              Icon(icon, color: primary ? OkadaColors.sand : OkadaColors.terracotta, size: 28),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  label,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(color: fg, fontSize: 17),
-                ),
-              ),
-              Icon(Icons.chevron_right, color: fg),
-            ]),
-          ),
+    final tabs = _tabs;
+    if (_index >= tabs.length) _index = 0;
+    return Scaffold(
+      body: IndexedStack(
+        index: _index,
+        children: [
+          for (var i = 0; i < tabs.length; i++) _opened.contains(i) ? tabs[i].build() : const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFC9B898)))),
+        child: NavigationBar(
+          selectedIndex: _index,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (i) => setState(() {
+            _index = i;
+            _opened.add(i);
+            if (tabs[i].label == 'Rides' || tabs[i].label == 'Trips') _historyVersion++;
+          }),
+          destinations: [
+            for (final t in tabs)
+              NavigationDestination(icon: Icon(t.icon), selectedIcon: Icon(t.selectedIcon), label: t.label),
+          ],
         ),
       ),
     );
