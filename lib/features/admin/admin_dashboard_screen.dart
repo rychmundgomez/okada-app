@@ -1,7 +1,11 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
 import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 /// Admin: overview numbers, open complaints, and rider management.
 class AdminDashboardScreen extends StatelessWidget {
@@ -61,7 +65,7 @@ class _OverviewTabState extends State<_OverviewTab> {
         future: _data,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(child: SkeletonList());
           }
           if (snap.hasError) {
             return ListView(children: const [
@@ -70,34 +74,68 @@ class _OverviewTabState extends State<_OverviewTab> {
           }
           final daily = snap.data!['daily'] as List<Map<String, dynamic>>;
           final riders = snap.data!['riders'] as List<Map<String, dynamic>>;
-          final today = DateTime.now().toIso8601String().substring(0, 10);
-          final todayRow = daily.where((d) => '${d['day']}' == today).firstOrNull;
+          final t = Theme.of(context).textTheme;
+
+          String dayKey(DateTime d) => d.toIso8601String().substring(0, 10);
+          final now = DateTime.now();
+          final byDay = {for (final d in daily) '${d['day']}': d};
+          num commissionOn(DateTime d) => num.tryParse('${byDay[dayKey(d)]?['commission'] ?? 0}') ?? 0;
+          num fieldOn(DateTime d, String k) => num.tryParse('${byDay[dayKey(d)]?[k] ?? 0}') ?? 0;
+          final week = [for (var i = 6; i >= 0; i--) commissionOn(now.subtract(Duration(days: i))).toDouble()];
+          final today = now;
+          final yesterday = now.subtract(const Duration(days: 1));
 
           num sum(String key) => daily.fold<num>(0, (a, d) => a + (num.tryParse('${d[key]}') ?? 0));
+          int count(bool Function(Map<String, dynamic>) f) => riders.where(f).length;
+          final open = snap.data!['complaints'] as int;
 
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             children: [
-              _Section('Today'),
-              _tiles([
-                _Stat('Trips', '${todayRow?['completed_rides'] ?? 0}'),
-                _Stat('Fares', cedi(todayRow?['gross_fares'] ?? 0)),
-                _Stat('Commission', cedi(todayRow?['commission'] ?? 0)),
-              ]),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: OkadaColors.card,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: OkadaColors.line),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Commission today', style: t.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+                  const SizedBox(height: 4),
+                  Text(cedi(commissionOn(today)),
+                      style: t.displaySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                  Text('${cedi(commissionOn(yesterday))} yesterday',
+                      style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                  const SizedBox(height: 16),
+                  Sparkbars(values: week),
+                  const SizedBox(height: 6),
+                  Text('Last 7 days', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                  const Divider(height: 28),
+                  InfoRow(icon: Icons.receipt_long_outlined, title: 'Trips today', value: '${fieldOn(today, 'completed_rides').toInt()}'),
+                  InfoRow(icon: Icons.payments_outlined, title: 'Fares today', value: cedi(fieldOn(today, 'gross_fares'))),
+                ]),
+              ),
+              const SizedBox(height: 16),
               _Section('Last 30 days'),
-              _tiles([
-                _Stat('Trips', '${sum('completed_rides').toInt()}'),
-                _Stat('Fares', cedi(sum('gross_fares'))),
-                _Stat('Commission', cedi(sum('commission'))),
+              _group([
+                InfoRow(icon: Icons.receipt_long_outlined, title: 'Trips', value: '${sum('completed_rides').toInt()}'),
+                InfoRow(icon: Icons.payments_outlined, title: 'Fares', value: cedi(sum('gross_fares'))),
+                InfoRow(icon: Icons.percent, title: 'Commission', value: cedi(sum('commission'))),
               ]),
               _Section('Riders'),
-              _tiles([
-                _Stat('Online now', '${riders.where((r) => r['is_online'] == true).length}'),
-                _Stat('Approved', '${riders.where((r) => r['status'] == 'approved').length}'),
-                _Stat('Pending', '${riders.where((r) => r['status'] == 'pending').length}'),
+              _group([
+                InfoRow(icon: Icons.circle_outlined, title: 'Online now', value: '${count((r) => r['is_online'] == true)}'),
+                InfoRow(icon: Icons.verified_outlined, title: 'Approved', value: '${count((r) => r['status'] == 'approved')}'),
+                InfoRow(icon: Icons.hourglass_top, title: 'Pending approval', value: '${count((r) => r['status'] == 'pending')}'),
               ]),
               _Section('Support'),
-              _tiles([_Stat('Open complaints', '${snap.data!['complaints']}')]),
+              _group([
+                InfoRow(
+                  icon: open == 0 ? Icons.check_circle_outline : Icons.flag_outlined,
+                  title: 'Open complaints',
+                  value: '$open',
+                ),
+              ]),
             ],
           );
         },
@@ -105,29 +143,15 @@ class _OverviewTabState extends State<_OverviewTab> {
     );
   }
 
-  Widget _tiles(List<_Stat> stats) => Row(
-        children: [
-          for (final s in stats)
-            Expanded(
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-                  child: Column(children: [
-                    Text(s.value, style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-                    const SizedBox(height: 4),
-                    Text(s.label, style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
-                  ]),
-                ),
-              ),
-            ),
-        ],
+  Widget _group(List<Widget> rows) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        decoration: BoxDecoration(
+          color: OkadaColors.card,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: OkadaColors.line),
+        ),
+        child: Column(children: rows),
       );
-}
-
-class _Stat {
-  _Stat(this.label, this.value);
-  final String label;
-  final String value;
 }
 
 class _Section extends StatelessWidget {
@@ -221,7 +245,7 @@ class _ComplaintsTabState extends State<_ComplaintsTab> {
         future: _items,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(child: SkeletonList());
           }
           if (snap.hasError) {
             return ListView(children: const [
@@ -241,23 +265,41 @@ class _ComplaintsTabState extends State<_ComplaintsTab> {
               final c = items[i];
               final reporter = c['reporter'] as Map<String, dynamic>?;
               final against = c['against'] as Map<String, dynamic>?;
+              final t = Theme.of(context).textTheme;
               return Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${c['category']}', style: Theme.of(context).textTheme.titleSmall),
-                      Text(shortDate(c['created_at'] as String?), style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(height: 8),
-                      Text('${c['description']}'),
-                      const SizedBox(height: 8),
-                      Text('From: ${reporter?['full_name'] ?? '-'} ${reporter?['phone'] ?? ''}'),
-                      Text('Against: ${against?['full_name'] ?? '-'} ${against?['phone'] ?? ''}'),
                       Row(children: [
-                        TextButton(onPressed: () => _resolve(c), child: const Text('Resolve')),
-                        if (c['against_id'] != null)
-                          TextButton(onPressed: () => _suspend(c), child: const Text('Suspend user')),
+                        StatusPill(label: '${c['category']}', color: OkadaColors.ochre, icon: Icons.flag_outlined),
+                        const Spacer(),
+                        Text(shortDate(c['created_at'] as String?),
+                            style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                      ]),
+                      const SizedBox(height: 10),
+                      Text('${c['description']}'),
+                      const Divider(height: 24),
+                      Text('From ${reporter?['full_name'] ?? '-'}  ${reporter?['phone'] ?? ''}',
+                          style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                      Text('Against ${against?['full_name'] ?? '-'}  ${against?['phone'] ?? ''}',
+                          style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        FilledButton(
+                          style: FilledButton.styleFrom(minimumSize: const Size(64, 44)),
+                          onPressed: () => _resolve(c),
+                          child: const Text('Resolve'),
+                        ),
+                        if (c['against_id'] != null) ...[
+                          const SizedBox(width: 8),
+                          TextButton(
+                            style: TextButton.styleFrom(foregroundColor: OkadaColors.danger),
+                            onPressed: () => _suspend(c),
+                            child: const Text('Suspend user'),
+                          ),
+                        ],
                       ]),
                     ],
                   ),
@@ -318,7 +360,7 @@ class _RidersTabState extends State<_RidersTab> {
         future: _items,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(child: SkeletonList());
           }
           if (snap.hasError) {
             return ListView(children: const [
@@ -331,24 +373,44 @@ class _RidersTabState extends State<_RidersTab> {
               Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No approved riders yet.'))),
             ]);
           }
-          return ListView.separated(
+          return ListView.builder(
             itemCount: items.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (_, i) {
               final r = items[i];
               final p = r['profiles'] as Map<String, dynamic>?;
               final suspended = p?['is_suspended'] == true;
               final count = int.tryParse('${r['rating_count']}') ?? 0;
-              return ListTile(
-                title: Text(p?['full_name'] ?? 'Rider'),
-                subtitle: Text('${p?['phone'] ?? ''} · ${r['plate_number'] ?? ''}\n'
-                    '${count == 0 ? 'No ratings yet' : '★ ${r['rating_avg']} ($count)'}'
-                    '${r['is_online'] == true ? ' · Online' : ''}'),
-                isThreeLine: true,
-                trailing: TextButton(
-                  onPressed: () => _toggle(r, !suspended),
-                  child: Text(suspended ? 'Reinstate' : 'Suspend'),
-                ),
+              final t = Theme.of(context).textTheme;
+              final name = '${p?['full_name'] ?? 'Rider'}';
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                child: Row(children: [
+                  Avatar(name: name, size: 48),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, style: t.titleSmall),
+                      Text('${p?['phone'] ?? ''} · ${r['plate_number'] ?? ''}',
+                          style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                      const SizedBox(height: 4),
+                      Wrap(spacing: 6, children: [
+                        Text(count == 0 ? 'No ratings yet' : '★ ${r['rating_avg']} ($count)', style: t.bodySmall),
+                        if (suspended)
+                          const StatusPill(label: 'Suspended', color: OkadaColors.danger, icon: Icons.block)
+                        else if (r['is_online'] == true)
+                          const StatusPill(label: 'Online', color: OkadaColors.moss, icon: Icons.circle),
+                      ]),
+                    ]),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: suspended ? OkadaColors.moss : OkadaColors.danger,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => _toggle(r, !suspended),
+                    child: Text(suspended ? 'Reinstate' : 'Suspend'),
+                  ),
+                ]),
               );
             },
           );
