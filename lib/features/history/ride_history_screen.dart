@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
 import '../../core/format.dart';
+import '../../core/theme.dart';
 
 /// Past rides for the signed-in user, with a "Report a problem" action.
 /// [asRider] only changes the wording and which total is shown.
@@ -31,9 +32,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
   void _reload() => setState(() => _rides = _load());
 
   Color _statusColor(String s) => switch (s) {
-        'completed' => Colors.green,
-        'cancelled' || 'no_rider_found' => Colors.red,
-        _ => Colors.orange,
+        'completed' => OkadaColors.moss,
+        'cancelled' || 'no_rider_found' => OkadaColors.danger,
+        _ => OkadaColors.ochre,
       };
 
   String _statusLabel(String s) => switch (s) {

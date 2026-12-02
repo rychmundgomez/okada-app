@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config.dart';
+import '../../core/theme.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -55,48 +56,68 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(28, 48, 28, 24),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('OKADA', style: Theme.of(context).textTheme.displaySmall),
-              const SizedBox(height: 8),
-              Text(_codeSent ? 'Enter the code we sent you' : 'Sign in with your phone number'),
-              const SizedBox(height: 24),
-              if (!_codeSent)
-                TextField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Phone number',
-                    hintText: '024 123 4567',
-                    prefixText: '+233 ',
-                    border: OutlineInputBorder(),
-                  ),
-                )
-              else
-                TextField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  decoration: const InputDecoration(
-                    labelText: '6-digit code',
-                    border: OutlineInputBorder(),
-                  ),
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(color: OkadaColors.terracotta, shape: BoxShape.circle),
+                  child: const Icon(Icons.two_wheeler, color: OkadaColors.sand, size: 26),
                 ),
+                const SizedBox(width: 12),
+                Text('OKADA', style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 2)),
+              ]),
+              const SizedBox(height: 64),
+              Text(_codeSent ? 'Enter your code' : 'Sign in', style: theme.textTheme.displaySmall),
+              const SizedBox(height: 8),
+              Text(
+                _codeSent
+                    ? 'We sent a 6-digit code to +233 ${_phone.text.trim()}.'
+                    : 'Sign in with your phone number.',
+                style: theme.textTheme.bodyLarge?.copyWith(color: OkadaColors.inkSoft),
+              ),
+              const SizedBox(height: 32),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                switchInCurve: Curves.easeInOut,
+                child: !_codeSent
+                    ? TextField(
+                        key: const ValueKey('phone'),
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone number',
+                          hintText: '024 123 4567',
+                          prefixText: '+233 ',
+                        ),
+                      )
+                    : TextField(
+                        key: const ValueKey('code'),
+                        controller: _code,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(labelText: '6-digit code', counterText: ''),
+                      ),
+              ),
               if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                const SizedBox(height: 12),
+                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               FilledButton(
                 onPressed: _busy ? null : (_codeSent ? _verify : _sendCode),
                 child: _busy
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: OkadaColors.sand),
+                      )
                     : Text(_codeSent ? 'Verify' : 'Send code'),
               ),
               if (_codeSent)
