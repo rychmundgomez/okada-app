@@ -106,7 +106,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
   Future<String?> _addressFor(LatLng p) async {
     try {
-      final marks = await placemarkFromCoordinates(p.latitude, p.longitude);
+      final marks = await Geocoding().placemarkFromCoordinates(p.latitude, p.longitude);
       if (marks.isEmpty) return null;
       final m = marks.first;
       final parts = [m.street, m.subLocality, m.locality].where((e) => e != null && e.trim().isNotEmpty);
