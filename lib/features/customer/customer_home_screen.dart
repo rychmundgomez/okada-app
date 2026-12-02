@@ -249,7 +249,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       final id = (ride as Map)['id'];
       await supabase.rpc('dispatch_next_rider', params: {'p_ride_id': id});
     } catch (e) {
-      _error = e.toString().contains('active ride')
+      _error = e.toString().contains('Invalid trip')
+          ? 'That trip is too far. Rides are limited to 100 km.'
+          : e.toString().contains('active ride')
           ? 'You already have an active ride.'
           : e.toString().contains('suspended')
               ? 'Your account is suspended. Contact support.'
@@ -397,8 +399,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           const SizedBox(height: 4),
           const Text('Pay your rider in cash or Mobile Money at the end of the trip.'),
           const SizedBox(height: 12),
+          if (km > 100)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('That trip is too far. Rides are limited to 100 km.',
+                  style: TextStyle(color: theme.colorScheme.error)),
+            ),
           FilledButton(
-            onPressed: _busy ? null : _requestRide,
+            onPressed: _busy || km > 100 ? null : _requestRide,
             child: _busy
                 ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Text('Request ride'),
