@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 import '../rider/rider_repository.dart';
 
 /// Admin: list riders waiting for approval.
@@ -38,23 +40,45 @@ class _RiderApprovalsScreenState extends State<RiderApprovalsScreen> {
         future: _riders,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(child: SkeletonList());
           }
           if (snap.hasError) return const Center(child: Text('Could not load riders.'));
           final riders = snap.data!;
-          if (riders.isEmpty) return const Center(child: Text('No riders waiting for approval.'));
-          return ListView.separated(
+          if (riders.isEmpty) {
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.verified_outlined, size: 44, color: OkadaColors.clay),
+                const SizedBox(height: 12),
+                Text('No riders waiting for approval', style: Theme.of(context).textTheme.titleMedium),
+              ]),
+            );
+          }
+          return ListView.builder(
             itemCount: riders.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (_, i) {
               final r = riders[i];
               final p = r['profiles'] as Map<String, dynamic>?;
-              return ListTile(
-                title: Text(p?['full_name'] ?? 'Unnamed rider'),
-                subtitle: Text('${p?['phone'] ?? ''}\n${r['vehicle_make']} · ${r['vehicle_color']} · ${r['plate_number']}'),
-                isThreeLine: true,
-                trailing: const Icon(Icons.chevron_right),
+              final t = Theme.of(context).textTheme;
+              final name = '${p?['full_name'] ?? 'Unnamed rider'}';
+              return InkWell(
                 onTap: () => _open(r),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Row(children: [
+                    Avatar(name: name, size: 48),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(name, style: t.titleSmall),
+                        Text('${p?['phone'] ?? ''}', style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                        Text('${r['vehicle_make']} · ${r['vehicle_color']} · ${r['plate_number']}',
+                            style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+                      ]),
+                    ),
+                    const StatusPill(label: 'Pending', color: OkadaColors.ochre, icon: Icons.hourglass_top),
+                    const Icon(Icons.chevron_right, color: OkadaColors.clay),
+                  ]),
+                ),
               );
             },
           );
@@ -160,7 +184,7 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
         future: _docs,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(child: SkeletonList());
           }
           if (snap.hasError) return const Center(child: Text('Could not load documents.'));
           final docs = snap.data!;
@@ -218,13 +242,26 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              Text('Status: ${view.doc['status']}'),
+              StatusPill(
+                label: '${view.doc['status']}',
+                color: switch (view.doc['status']) {
+                  'verified' => OkadaColors.moss,
+                  'rejected' => OkadaColors.danger,
+                  _ => OkadaColors.ochre,
+                },
+                icon: switch (view.doc['status']) {
+                  'verified' => Icons.check_circle_outline,
+                  'rejected' => Icons.cancel_outlined,
+                  _ => Icons.schedule,
+                },
+              ),
               Row(children: [
                 TextButton(
                   onPressed: _busy ? null : () => _reviewDoc(view.doc['id'] as String, 'verified'),
                   child: const Text('Verify'),
                 ),
                 TextButton(
+                  style: TextButton.styleFrom(foregroundColor: OkadaColors.danger),
                   onPressed: _busy ? null : () => _reviewDoc(view.doc['id'] as String, 'rejected'),
                   child: const Text('Reject'),
                 ),
