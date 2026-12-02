@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'rider_repository.dart';
+import '../../core/theme.dart';
 
 class RiderRegistrationScreen extends StatefulWidget {
   const RiderRegistrationScreen({super.key});
@@ -190,10 +191,10 @@ class _StatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (text, color) = switch (status) {
-      'approved' => ('Approved. You can ride with OKADA.', Colors.green),
-      'rejected' => ('Rejected. Contact support or fix your documents.', Colors.red),
-      'suspended' => ('Suspended. Contact support.', Colors.red),
-      _ => ('Pending review. Upload all documents and wait for approval.', Colors.orange),
+      'approved' => ('Approved. You can ride with OKADA.', OkadaColors.moss),
+      'rejected' => ('Rejected. Contact support or fix your documents.', OkadaColors.danger),
+      'suspended' => ('Suspended. Contact support.', OkadaColors.danger),
+      _ => ('Pending review. Upload all documents and wait for approval.', OkadaColors.ochre),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -227,10 +228,10 @@ class _DocTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = doc?['status'] as String?;
     final (statusText, color) = switch (status) {
-      'verified' => ('Verified', Colors.green),
-      'rejected' => ('Rejected: upload again', Colors.red),
-      'pending' => ('Uploaded, waiting for review', Colors.orange),
-      _ => (required ? 'Required' : 'Optional', Colors.grey),
+      'verified' => ('Verified', OkadaColors.moss),
+      'rejected' => ('Rejected: upload again', OkadaColors.danger),
+      'pending' => ('Uploaded, waiting for review', OkadaColors.ochre),
+      _ => (required ? 'Required' : 'Optional', OkadaColors.clay),
     };
     final note = doc?['notes'] as String?;
     return Card(

@@ -10,6 +10,8 @@ import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/widgets.dart';
 import '../history/ride_history_screen.dart';
+import '../../core/map_style.dart';
+import '../../core/route_line.dart';
 
 /// Customer: pick a destination, request a ride, follow it live, pay, rate.
 class CustomerHomeScreen extends StatefulWidget {
@@ -364,6 +366,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             myLocationEnabled: _pickup != null,
             myLocationButtonEnabled: true,
             zoomControlsEnabled: false,
+            style: kOkadaMapStyle,
             onMapCreated: (c) => _map = c,
             onTap: showRide ? null : _setDropoff,
             markers: _markers(),
@@ -451,6 +454,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             const SizedBox(width: 12),
             Text('Looking for a rider...', style: theme.textTheme.titleMedium),
           ]),
+          const SizedBox(height: 12),
+          TripStepper(status: status),
           const SizedBox(height: 8),
           Text('To: ${ride['dropoff_address'] ?? ''}'),
           Text('Fare: ${cedi(ride['fare_estimate'])}'),
@@ -465,6 +470,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         };
         children.addAll([
           Text(title, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          TripStepper(status: status),
           _riderCard(),
           Text('To: ${ride['dropoff_address'] ?? ''}'),
           Text('Fare: ${cedi(ride['fare_estimate'])}'),

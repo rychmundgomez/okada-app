@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../core/widgets.dart';
 import '../history/ride_history_screen.dart';
 import 'rider_registration_screen.dart';
+import '../../core/route_line.dart';
 
 /// Rider: go online, receive offers, run the trip, confirm payment, rate.
 /// Location is only sent while this screen is open (foreground only).
@@ -498,6 +499,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            TripStepper(status: status),
             const SizedBox(height: 8),
             ListTile(
               contentPadding: EdgeInsets.zero,

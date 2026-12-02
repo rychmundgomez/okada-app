@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
+import 'theme.dart';
 
 /// 1-5 star rating for the other person on a completed ride.
 /// Skips itself (calls [onDone]) if the signed-in user already rated this ride.
@@ -100,7 +101,7 @@ class _RatePanelState extends State<RatePanel> {
             for (var i = 1; i <= 5; i++)
               IconButton(
                 iconSize: 36,
-                icon: Icon(i <= _score ? Icons.star : Icons.star_border, color: Colors.amber),
+                icon: Icon(i <= _score ? Icons.star : Icons.star_border, color: OkadaColors.ochre),
                 onPressed: _busy ? null : () => setState(() => _score = i),
               ),
           ],
