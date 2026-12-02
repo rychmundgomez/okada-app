@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
@@ -9,7 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/widgets.dart';
-import '../history/ride_history_screen.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 import '../../core/map_style.dart';
 import '../../core/route_line.dart';
 
@@ -33,6 +35,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   String _pickupAddress = 'Current location';
   String _dropoffAddress = '';
   Map<String, dynamic>? _fares;
+  List<({String address, LatLng pos})> _recent = [];
 
   // Live state
   Map<String, dynamic>? _ride; // most recent ride
@@ -75,6 +78,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _fares = results[1] as Map<String, dynamic>?;
       _pickup = pos;
       _pickupAddress = await _addressFor(pos) ?? 'Current location';
+      _recent = await _loadRecent();
     } catch (_) {
       _error = 'Could not load the map. Check your network and location settings.';
     }
@@ -88,6 +92,31 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         .listen(_onRides, onError: (_) {});
 
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Last three different drop-offs of this customer, newest first.
+  Future<List<({String address, LatLng pos})>> _loadRecent() async {
+    try {
+      final rows = await supabase
+          .from('rides')
+          .select('dropoff_address, dropoff_lat, dropoff_lng')
+          .eq('customer_id', supabase.auth.currentUser!.id)
+          .order('created_at', ascending: false)
+          .limit(20);
+      final out = <({String address, LatLng pos})>[];
+      for (final r in rows) {
+        final a = (r['dropoff_address'] as String?)?.trim() ?? '';
+        final lat = double.tryParse('${r['dropoff_lat']}');
+        final lng = double.tryParse('${r['dropoff_lng']}');
+        if (a.isEmpty || lat == null || lng == null) continue;
+        if (out.any((e) => e.address == a)) continue;
+        out.add((address: a, pos: LatLng(lat, lng)));
+        if (out.length == 3) break;
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<LatLng> _locate() async {
@@ -202,10 +231,26 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _dropoffAddress = 'Finding address...';
       _error = null;
     });
+    _fitRoute();
     final address = await _addressFor(p);
     if (mounted && _dropoff == p) {
       setState(() => _dropoffAddress = address ?? 'Dropped pin');
     }
+  }
+
+  void _fitRoute() {
+    final a = _pickup, b = _dropoff, m = _map;
+    if (a == null || b == null || m == null) return;
+    final bounds = LatLngBounds(
+      southwest: LatLng(a.latitude < b.latitude ? a.latitude : b.latitude, a.longitude < b.longitude ? a.longitude : b.longitude),
+      northeast: LatLng(a.latitude > b.latitude ? a.latitude : b.latitude, a.longitude > b.longitude ? a.longitude : b.longitude),
+    );
+    m.animateCamera(CameraUpdate.newLatLngBounds(bounds, 90)).catchError((_) {});
+  }
+
+  void _recenter() {
+    final p = _pickup;
+    if (p != null) _map?.animateCamera(CameraUpdate.newLatLngZoom(p, 15));
   }
 
   double? get _distanceKm {
@@ -302,27 +347,32 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     return isRecent(ride['updated_at'] as String?, within);
   }
 
+  LatLng? _coord(Map<String, dynamic> ride, String prefix) {
+    final lat = double.tryParse('${ride['${prefix}_lat']}');
+    final lng = double.tryParse('${ride['${prefix}_lng']}');
+    return lat == null || lng == null ? null : LatLng(lat, lng);
+  }
+
   Set<Marker> _markers() {
     final ride = _ride;
     final markers = <Marker>{};
     if (_showable(ride) && activeRideStatuses.contains(ride!['status'])) {
-      final pLat = double.tryParse('${ride['pickup_lat']}');
-      final pLng = double.tryParse('${ride['pickup_lng']}');
-      final dLat = double.tryParse('${ride['dropoff_lat']}');
-      final dLng = double.tryParse('${ride['dropoff_lng']}');
-      if (pLat != null && pLng != null) {
+      final pickup = _coord(ride, 'pickup');
+      final drop = _coord(ride, 'dropoff');
+      if (pickup != null) {
         markers.add(Marker(
           markerId: const MarkerId('pickup'),
-          position: LatLng(pLat, pLng),
+          position: pickup,
           infoWindow: const InfoWindow(title: 'Pickup'),
           icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
         ));
       }
-      if (dLat != null && dLng != null) {
+      if (drop != null) {
         markers.add(Marker(
           markerId: const MarkerId('dropoff'),
-          position: LatLng(dLat, dLng),
+          position: drop,
           infoWindow: const InfoWindow(title: 'Drop-off'),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
         ));
       }
       if (_riderPos != null) {
@@ -334,161 +384,299 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ));
       }
     } else if (_dropoff != null) {
-      markers.add(Marker(markerId: const MarkerId('dropoff'), position: _dropoff!));
+      markers.add(Marker(
+        markerId: const MarkerId('dropoff'),
+        position: _dropoff!,
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
+      ));
     }
     return markers;
+  }
+
+  Set<Polyline> _lines() {
+    final ride = _ride;
+    LatLng? a, b;
+    if (_showable(ride) && activeRideStatuses.contains(ride!['status'])) {
+      a = _coord(ride, 'pickup');
+      b = _coord(ride, 'dropoff');
+    } else {
+      a = _pickup;
+      b = _dropoff;
+    }
+    if (a == null || b == null) return {};
+    return {
+      Polyline(
+        polylineId: const PolylineId('route'),
+        points: [a, b],
+        color: OkadaColors.terracotta,
+        width: 4,
+        patterns: [PatternItem.dash(18), PatternItem.gap(10)],
+      ),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: SheetPanel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
+              Skeleton(width: 140, height: 24),
+              SizedBox(height: 16),
+              Skeleton(height: 52, radius: 20),
+              SizedBox(height: 12),
+              Skeleton(height: 52, radius: 20),
+            ]),
+          ),
+        ),
+      );
     }
     final start = _pickup ?? _ho;
     final showRide = _showable(_ride);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Request a ride'),
-        actions: [
-          IconButton(
-            tooltip: 'My rides',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const RideHistoryScreen(asRider: false)),
-            ),
-          ),
-        ],
-      ),
       body: Stack(
         children: [
           GoogleMap(
             initialCameraPosition: CameraPosition(target: start, zoom: 15),
             myLocationEnabled: _pickup != null,
-            myLocationButtonEnabled: true,
+            myLocationButtonEnabled: false,
             zoomControlsEnabled: false,
+            mapToolbarEnabled: false,
             style: kOkadaMapStyle,
             onMapCreated: (c) => _map = c,
             onTap: showRide ? null : _setDropoff,
             markers: _markers(),
+            polylines: _lines(),
           ),
-          Align(alignment: Alignment.bottomCenter, child: _panel(context, showRide)),
+          if (!showRide && _dropoff != null)
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: RoundButton(
+                  icon: Icons.arrow_back,
+                  label: 'Change destination',
+                  onPressed: () => setState(() {
+                    _dropoff = null;
+                    _error = null;
+                  }),
+                ),
+              ),
+            ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12, bottom: 12),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: RoundButton(icon: Icons.my_location, label: 'Centre on my location', onPressed: _recenter),
+                  ),
+                ),
+                SheetPanel(child: _panel(context, showRide)),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _errorLine(ThemeData theme) {
+    if (_error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
+        const SizedBox(width: 8),
+        Expanded(child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
+      ]),
     );
   }
 
   Widget _panel(BuildContext context, bool showRide) {
     final theme = Theme.of(context);
-    final Widget content;
+    if (showRide) return _ridePanel(theme, _ride!);
+    return _dropoff == null ? _whereTo(theme) : _confirm(theme);
+  }
 
-    if (showRide) {
-      content = _ridePanel(theme, _ride!);
-    } else if (_dropoff == null) {
-      content = const Text('Tap the map to choose where you are going.');
-    } else {
-      final km = _distanceKm!, fare = _fare;
-      content = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('From: $_pickupAddress'),
-          Text('To: $_dropoffAddress'),
-          const SizedBox(height: 8),
-          Text(
-            '${km.toStringAsFixed(1)} km · about ${_durationMin!.round()} min'
-            '${fare == null ? '' : ' · ${cedi(fare)}'}',
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          const Text('Pay your rider in cash or Mobile Money at the end of the trip.'),
+  Widget _whereTo(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Where to?', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Row(children: [
+          const Icon(Icons.touch_app_outlined, size: 18, color: OkadaColors.inkSoft),
+          const SizedBox(width: 8),
+          Text('Tap the map to drop a pin.', style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+        ]),
+        if (_recent.isNotEmpty) ...[
           const SizedBox(height: 12),
-          if (km > 100)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text('That trip is too far. Rides are limited to 100 km.',
-                  style: TextStyle(color: theme.colorScheme.error)),
+          for (final r in _recent)
+            InfoRow(
+              icon: Icons.history,
+              title: r.address,
+              onTap: () {
+                _map?.animateCamera(CameraUpdate.newLatLngZoom(r.pos, 15));
+                _setDropoff(r.pos);
+              },
             ),
-          FilledButton(
-            onPressed: _busy || km > 100 ? null : _requestRide,
-            child: _busy
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Request ride'),
-          ),
         ],
-      );
-    }
-
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.65),
-        child: Card(
-          margin: const EdgeInsets.all(12),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                content,
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
+        _errorLine(theme),
+      ],
     );
+  }
+
+  Widget _confirm(ThemeData theme) {
+    final km = _distanceKm!, fare = _fare;
+    final tooFar = km > 100;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Confirm your trip', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 14),
+        RouteRows(pickup: _pickupAddress, dropoff: _dropoffAddress),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: OkadaColors.sand,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: OkadaColors.moss, width: 1.5),
+          ),
+          child: Row(children: [
+            const Icon(Icons.two_wheeler, size: 30, color: OkadaColors.moss),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('OKADA Bike', style: theme.textTheme.titleMedium),
+                Text('${km.toStringAsFixed(1)} km · about ${_durationMin!.round()} min',
+                    style: theme.textTheme.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+              ]),
+            ),
+            Text(fare == null ? '' : cedi(fare),
+                style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        const InfoRow(
+          icon: Icons.payments_outlined,
+          title: 'Cash or Mobile Money',
+          subtitle: 'Pay your rider at the end of the trip',
+        ),
+        if (tooFar)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(children: [
+              Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('That trip is too far. Rides are limited to 100 km.',
+                    style: TextStyle(color: theme.colorScheme.error)),
+              ),
+            ]),
+          ),
+        _errorLine(theme),
+        FilledButton(
+          onPressed: _busy || tooFar ? null : _requestRide,
+          child: _busy
+              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(fare == null ? 'Request ride' : 'Request ride · ${cedi(fare)}'),
+        ),
+      ],
+    );
+  }
+
+  /// Minutes for the rider to reach the pickup, from the live position.
+  int? _etaMinutes(Map<String, dynamic> ride) {
+    final pos = _riderPos, pickup = _coord(ride, 'pickup');
+    if (pos == null || pickup == null) return null;
+    final km = Geolocator.distanceBetween(pos.latitude, pos.longitude, pickup.latitude, pickup.longitude) /
+        1000 *
+        _roadFactor;
+    return (km / _avgSpeedKmh * 60).ceil().clamp(1, 99);
   }
 
   Widget _ridePanel(ThemeData theme, Map<String, dynamic> ride) {
     final status = ride['status'] as String;
     final children = <Widget>[];
+    final fare = ride['fare_final'] ?? ride['fare_estimate'];
+
+    Widget route() => RouteRows(
+          pickup: '${ride['pickup_address'] ?? 'Pin on map'}',
+          dropoff: '${ride['dropoff_address'] ?? 'Pin on map'}',
+        );
+
+    Widget fareRow() => InfoRow(
+          icon: Icons.payments_outlined,
+          title: 'Cash or Mobile Money',
+          value: cedi(fare),
+        );
 
     switch (status) {
       case 'requested':
         children.addAll([
           Row(children: [
-            const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-            const SizedBox(width: 12),
-            Text('Looking for a rider...', style: theme.textTheme.titleMedium),
+            const LiveDot(),
+            const SizedBox(width: 10),
+            Text('Looking for a rider', style: theme.textTheme.headlineSmall),
           ]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           TripStepper(status: status),
           const SizedBox(height: 8),
-          Text('To: ${ride['dropoff_address'] ?? ''}'),
-          Text('Fare: ${cedi(ride['fare_estimate'])}'),
-          const SizedBox(height: 12),
+          route(),
+          const SizedBox(height: 6),
+          fareRow(),
+          _errorLine(theme),
+          const SizedBox(height: 6),
           OutlinedButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
         ]);
       case 'assigned' || 'arriving' || 'in_progress':
+        final eta = status == 'in_progress' ? null : _etaMinutes(ride);
         final title = switch (status) {
-          'assigned' => 'A rider accepted your ride',
-          'arriving' => 'Your rider is on the way',
-          _ => 'Trip in progress',
+          'in_progress' => 'Trip in progress',
+          _ => eta == null ? 'Your rider is on the way' : 'Arriving in $eta min',
         };
         children.addAll([
-          Text(title, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 12),
-          TripStepper(status: status),
+          Text(title, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 14),
           _riderCard(),
-          Text('To: ${ride['dropoff_address'] ?? ''}'),
-          Text('Fare: ${cedi(ride['fare_estimate'])}'),
-          const SizedBox(height: 12),
-          if (status != 'in_progress')
+          const SizedBox(height: 10),
+          TripStepper(status: status),
+          const SizedBox(height: 8),
+          route(),
+          const SizedBox(height: 6),
+          fareRow(),
+          _errorLine(theme),
+          if (status != 'in_progress') ...[
+            const SizedBox(height: 6),
             OutlinedButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
+          ],
         ]);
       case 'completed':
         final riderId = ride['rider_id'] as String?;
         children.addAll([
-          Text('Trip complete', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text('Fare: ${cedi(ride['fare_final'] ?? ride['fare_estimate'])}'),
-          Text(_paid
-              ? 'Paid ✓'
-              : 'Please pay your rider ${cedi(ride['fare_final'] ?? ride['fare_estimate'])} in cash or Mobile Money.'),
-          const Divider(height: 24),
+          Row(children: [
+            Expanded(child: Text('Trip complete', style: theme.textTheme.headlineSmall)),
+            _paid
+                ? const StatusPill(label: 'Paid', color: OkadaColors.moss, icon: Icons.check_circle_outline)
+                : const StatusPill(label: 'Payment due', color: OkadaColors.ochre, icon: Icons.schedule),
+          ]),
+          const SizedBox(height: 8),
+          Text(cedi(fare),
+              style: theme.textTheme.displaySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          if (!_paid)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Pay your rider in cash or Mobile Money.',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+            ),
+          const Divider(height: 28),
           if (riderId != null)
             RatePanel(
               key: ValueKey(ride['id']),
@@ -502,16 +690,17 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ]);
       case 'cancelled':
         children.addAll([
-          Text('Ride cancelled', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 12),
+          Text('Ride cancelled', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 14),
           FilledButton(onPressed: () => _dismiss(ride), child: const Text('OK')),
         ]);
       default: // no_rider_found
         children.addAll([
-          Text('No rider available nearby', style: theme.textTheme.titleMedium),
+          Text('No rider nearby', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 4),
-          const Text('Please try again in a few minutes.'),
-          const SizedBox(height: 12),
+          Text('Try again in a few minutes.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+          const SizedBox(height: 14),
           FilledButton(onPressed: () => _dismiss(ride), child: const Text('OK')),
         ]);
     }
@@ -525,17 +714,43 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
   Widget _riderCard() {
     final info = _riderInfo;
-    if (info == null) return const SizedBox(height: 8);
+    if (info == null) {
+      return const Row(children: [
+        Skeleton(width: 52, height: 52, radius: 26),
+        SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Skeleton(width: 140, height: 14),
+            SizedBox(height: 8),
+            Skeleton(width: 100, height: 12),
+          ]),
+        ),
+      ]);
+    }
+    final t = Theme.of(context).textTheme;
     final count = int.tryParse('${info['rating_count']}') ?? 0;
-    final rating = count == 0 ? 'New rider' : '★ ${info['rating_avg']} ($count)';
+    final rating = count == 0 ? 'New rider' : '★ ${info['rating_avg']} · $count rides';
     final phone = info['phone'] as String?;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const CircleAvatar(child: Icon(Icons.two_wheeler)),
-      title: Text(info['full_name'] ?? 'Your rider'),
-      subtitle: Text('${info['vehicle_make'] ?? ''} · ${info['vehicle_color'] ?? ''} · ${info['plate_number'] ?? ''}\n$rating'),
-      isThreeLine: true,
-      trailing: phone == null ? null : IconButton(icon: const Icon(Icons.call), onPressed: () => _call(phone)),
-    );
+    final name = '${info['full_name'] ?? 'Your rider'}';
+    final plate = '${info['plate_number'] ?? ''}';
+    return Row(children: [
+      Avatar(name: name, size: 52),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(rating, style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+          Text('${info['vehicle_color'] ?? ''} ${info['vehicle_make'] ?? ''}'.trim(),
+              style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+        ]),
+      ),
+      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        if (plate.isNotEmpty) PlateChip(plate),
+        if (phone != null) ...[
+          const SizedBox(height: 8),
+          RoundButton(icon: Icons.call, label: 'Call rider', onPressed: () => _call(phone)),
+        ],
+      ]),
+    ]);
   }
 }

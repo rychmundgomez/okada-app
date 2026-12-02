@@ -131,5 +131,21 @@ ThemeData buildOkadaTheme() {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     listTileTheme: const ListTileThemeData(iconColor: OkadaColors.ink),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: OkadaColors.card,
+      indicatorColor: OkadaColors.oat,
+      elevation: 0,
+      height: 68,
+      surfaceTintColor: Colors.transparent,
+      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+            fontSize: 12,
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
+            color: s.contains(WidgetState.selected) ? OkadaColors.ink : OkadaColors.inkSoft,
+          )),
+      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
+            size: 24,
+            color: s.contains(WidgetState.selected) ? OkadaColors.moss : OkadaColors.inkSoft,
+          )),
+    ),
   );
 }

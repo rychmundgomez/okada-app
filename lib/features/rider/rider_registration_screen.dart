@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'rider_repository.dart';
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class RiderRegistrationScreen extends StatefulWidget {
   const RiderRegistrationScreen({super.key});
@@ -130,12 +131,12 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Rider account')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SingleChildScrollView(child: SkeletonList(rows: 6))
           : ListView(
               padding: const EdgeInsets.all(24),
               children: [
                 if (_rider != null) _StatusBanner(status: _rider!['status'] as String),
-                Text('Vehicle', style: Theme.of(context).textTheme.titleMedium),
+                Text('Vehicle', style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _make,
@@ -165,9 +166,15 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
                 ),
                 if (_rider != null) ...[
                   const SizedBox(height: 32),
-                  Text('Documents', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Documents', style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 4),
-                  const Text('Upload clear photos. All four required documents must be verified before you can go online.'),
+                  Text('Upload clear photos. All required documents must be verified before you can go online.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
+                  const SizedBox(height: 14),
+                  _UploadProgress(
+                    done: requiredDocTypes.where((t) => _docs[t] != null).length,
+                    total: requiredDocTypes.length,
+                  ),
                   const SizedBox(height: 12),
                   for (final type in [...requiredDocTypes, ...optionalDocTypes])
                     _DocTile(
@@ -190,21 +197,25 @@ class _StatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (text, color) = switch (status) {
-      'approved' => ('Approved. You can ride with OKADA.', OkadaColors.moss),
-      'rejected' => ('Rejected. Contact support or fix your documents.', OkadaColors.danger),
-      'suspended' => ('Suspended. Contact support.', OkadaColors.danger),
-      _ => ('Pending review. Upload all documents and wait for approval.', OkadaColors.ochre),
+    final (text, color, icon) = switch (status) {
+      'approved' => ('Approved. You can ride with OKADA.', OkadaColors.moss, Icons.check_circle_outline),
+      'rejected' => ('Rejected. Contact support or fix your documents.', OkadaColors.danger, Icons.cancel_outlined),
+      'suspended' => ('Suspended. Contact support.', OkadaColors.danger, Icons.block),
+      _ => ('Pending review. Upload all documents and wait for approval.', OkadaColors.ochre, Icons.hourglass_top),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: color),
       ),
-      child: Text(text),
+      child: Row(children: [
+        Icon(icon, color: color),
+        const SizedBox(width: 12),
+        Expanded(child: Text(text)),
+      ]),
     );
   }
 }
@@ -236,6 +247,15 @@ class _DocTile extends StatelessWidget {
     final note = doc?['notes'] as String?;
     return Card(
       child: ListTile(
+        leading: Icon(
+          switch (status) {
+            'verified' => Icons.check_circle,
+            'rejected' => Icons.cancel_outlined,
+            'pending' => Icons.schedule,
+            _ => Icons.upload_file_outlined,
+          },
+          color: color,
+        ),
         title: Text(label),
         subtitle: Text(
           note != null && note.isNotEmpty && status == 'rejected' ? '$statusText\n$note' : statusText,
@@ -250,5 +270,29 @@ class _DocTile extends StatelessWidget {
               ),
       ),
     );
+  }
+}
+
+/// "2 of 4 uploaded": counts what is already done so the bar never starts empty-looking.
+class _UploadProgress extends StatelessWidget {
+  const _UploadProgress({required this.done, required this.total});
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('$done of $total required uploaded', style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: LinearProgressIndicator(
+          value: total == 0 ? 0 : done / total,
+          minHeight: 8,
+          color: OkadaColors.terracotta,
+          backgroundColor: OkadaColors.oat,
+        ),
+      ),
+    ]);
   }
 }
