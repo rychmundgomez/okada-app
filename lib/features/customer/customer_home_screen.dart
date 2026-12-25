@@ -1,38 +1,42 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
+import '../../core/fare.dart';
 import '../../core/format.dart';
-import '../../core/legacy_ui.dart';
-import '../../core/map_style.dart';
+import '../../core/launch.dart';
+import '../../core/okada_map.dart';
+import '../../core/places.dart';
+import '../../core/ui.dart';
+import '../safety/safety_screen.dart';
+import 'check_rider_screen.dart';
+import 'pay_and_rate.dart';
+import 'search_screen.dart';
 
 /// Customer: pick a destination, request a ride, follow it live, pay, rate.
 class CustomerHomeScreen extends StatefulWidget {
-  const CustomerHomeScreen({super.key});
+  const CustomerHomeScreen({super.key, this.onFullScreen, this.standalone = false});
+
+  /// Tells the app shell to hide the bottom tabs while booking or riding.
+  final ValueChanged<bool>? onFullScreen;
+
+  /// Opened on its own page (a rider booking a ride), so it needs a way back.
+  final bool standalone;
 
   @override
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
 }
 
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
-  // Fallback if location is denied: Ho, Volta Region.
-  static const _ho = LatLng(6.6008, 0.4713);
-  static const _avgSpeedKmh = 25.0; // rough average for a motorbike in town
-  static const _roadFactor = 1.3; // straight line -> road distance
-
-  GoogleMapController? _map;
-  LatLng? _pickup;
-  LatLng? _dropoff;
-  String _pickupAddress = 'Current location';
-  String _dropoffAddress = '';
+  Place _pickup = const Place(kHo, 'Ho');
+  Place? _dropoff;
+  bool _located = false;
+  bool _locationOff = false;
   Map<String, dynamic>? _fares;
-  List<({String address, LatLng pos})> _recent = [];
+  List<Place> _recent = [];
 
   // Live state
   Map<String, dynamic>? _ride; // most recent ride
@@ -42,14 +46,23 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   bool _paid = false;
   String? _payFor;
   final Set<String> _dismissed = {};
+  final Set<String> _rateNow = {}; // rides the customer rates before the payment is confirmed
+
+  // The rider who has the request now (only known while this screen is open).
+  String? _offerFor;
+  int _offerCount = 0;
+  DateTime? _offerEnds;
+  int _offerSeconds = 20;
 
   StreamSubscription<List<Map<String, dynamic>>>? _rideSub;
   StreamSubscription<List<Map<String, dynamic>>>? _riderLocSub;
   StreamSubscription<List<Map<String, dynamic>>>? _paySub;
   Timer? _dispatchTimer;
+  Timer? _tick;
 
   bool _loading = true;
   bool _busy = false;
+  bool _wasFull = false;
   String? _error;
 
   @override
@@ -64,22 +77,11 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     _riderLocSub?.cancel();
     _paySub?.cancel();
     _dispatchTimer?.cancel();
-    _map?.dispose();
+    _tick?.cancel();
     super.dispose();
   }
 
   Future<void> _init() async {
-    try {
-      final results = await Future.wait([_locate(), _loadFares()]);
-      final pos = results[0] as LatLng;
-      _fares = results[1] as Map<String, dynamic>?;
-      _pickup = pos;
-      _pickupAddress = await _addressFor(pos) ?? 'Current location';
-      _recent = await _loadRecent();
-    } catch (_) {
-      _error = 'Could not load the map. Check your network and location settings.';
-    }
-
     _rideSub = supabase
         .from('rides')
         .stream(primaryKey: ['id'])
@@ -88,60 +90,65 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         .limit(1)
         .listen(_onRides, onError: (_) {});
 
+    await Future.wait([_locate(), _loadFares(), _loadRecent()]);
     if (mounted) setState(() => _loading = false);
   }
 
+  Future<void> _loadFares() async {
+    try {
+      _fares = await supabase.from('fare_settings').select().eq('id', 1).maybeSingle();
+    } catch (_) {
+      // The fare is asked for again before a trip is confirmed.
+    }
+  }
+
   /// Last three different drop-offs of this customer, newest first.
-  Future<List<({String address, LatLng pos})>> _loadRecent() async {
+  Future<void> _loadRecent() async {
     try {
       final rows = await supabase
           .from('rides')
-          .select('dropoff_address, dropoff_lat, dropoff_lng')
+          .select('dropoff_address, dropoff_lat, dropoff_lng, created_at')
           .eq('customer_id', supabase.auth.currentUser!.id)
           .order('created_at', ascending: false)
           .limit(20);
-      final out = <({String address, LatLng pos})>[];
+      final out = <Place>[];
       for (final r in rows) {
-        final a = (r['dropoff_address'] as String?)?.trim() ?? '';
-        final lat = double.tryParse('${r['dropoff_lat']}');
-        final lng = double.tryParse('${r['dropoff_lng']}');
-        if (a.isEmpty || lat == null || lng == null) continue;
-        if (out.any((e) => e.address == a)) continue;
-        out.add((address: a, pos: LatLng(lat, lng)));
+        final name = (r['dropoff_address'] as String?)?.trim() ?? '';
+        final at = latLngOf(r, 'dropoff_');
+        if (name.isEmpty || at == null || out.any((e) => e.name == name)) continue;
+        out.add(Place(at, name, lastTrip: localTime(r['created_at'])));
         if (out.length == 3) break;
       }
-      return out;
-    } catch (_) {
-      return [];
-    }
+      _recent = out;
+    } catch (_) {}
   }
 
-  Future<LatLng> _locate() async {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    final denied = permission == LocationPermission.denied || permission == LocationPermission.deniedForever;
-    if (denied || !await Geolocator.isLocationServiceEnabled()) return _ho;
-    final p = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-    );
-    return LatLng(p.latitude, p.longitude);
-  }
-
-  Future<Map<String, dynamic>?> _loadFares() =>
-      supabase.from('fare_settings').select().eq('id', 1).maybeSingle();
-
-  Future<String?> _addressFor(LatLng p) async {
+  Future<void> _locate() async {
     try {
-      final marks = await Geocoding().placemarkFromCoordinates(p.latitude, p.longitude);
-      if (marks.isEmpty) return null;
-      final m = marks.first;
-      final parts = [m.street, m.subLocality, m.locality].where((e) => e != null && e.trim().isNotEmpty);
-      return parts.isEmpty ? null : parts.join(', ');
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      final denied = permission == LocationPermission.denied || permission == LocationPermission.deniedForever;
+      if (denied || !await Geolocator.isLocationServiceEnabled()) {
+        _locationOff = true;
+        return;
+      }
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)),
+      );
+      final at = LatLng(p.latitude, p.longitude);
+      _pickup = await placeAt(at) ?? Place(at, 'Your location');
+      _located = true;
+      _locationOff = false;
     } catch (_) {
-      return null; // geocoding is best effort
+      _locationOff = true;
     }
+  }
+
+  Future<void> _recenter() async {
+    await _locate();
+    if (!mounted) return;
+    setState(() {});
+    if (_locationOff) showMessage(context, 'Turn on location and allow access, or choose your pickup.');
   }
 
   // ------------------------------------------------------------ live updates
@@ -156,9 +163,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     // While "requested", keep offering the ride to the next nearest rider.
     if (status == 'requested') {
       _dispatchTimer ??= Timer.periodic(const Duration(seconds: 6), (_) => _dispatch());
+      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
     } else {
       _dispatchTimer?.cancel();
       _dispatchTimer = null;
+      _tick?.cancel();
+      _tick = null;
     }
 
     // Rider details + live position once a rider is assigned.
@@ -170,19 +182,15 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _riderLocSub?.cancel();
     } else if (riderId != _riderInfoFor) {
       _riderInfoFor = riderId;
+      _riderInfo = null;
       _riderPos = null;
       _loadRiderInfo(riderId);
       _riderLocSub?.cancel();
-      _riderLocSub = supabase
-          .from('rider_locations')
-          .stream(primaryKey: ['rider_id'])
-          .eq('rider_id', riderId)
-          .listen((rows) {
-        if (rows.isEmpty || !mounted) return;
-        final lat = double.tryParse('${rows.first['lat']}');
-        final lng = double.tryParse('${rows.first['lng']}');
-        if (lat != null && lng != null) setState(() => _riderPos = LatLng(lat, lng));
-      }, onError: (_) {});
+      _riderLocSub =
+          supabase.from('rider_locations').stream(primaryKey: ['rider_id']).eq('rider_id', riderId).listen((rows) {
+                final at = rows.isEmpty ? null : latLngOf(rows.first);
+                if (at != null && mounted) setState(() => _riderPos = at);
+              }, onError: (_) {});
     }
 
     // Payment status for a finished ride.
@@ -190,13 +198,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _payFor = ride['id'] as String;
       _paid = false;
       _paySub?.cancel();
-      _paySub = supabase
-          .from('payments')
-          .stream(primaryKey: ['id'])
-          .eq('ride_id', _payFor!)
-          .listen((rows) {
-        if (mounted) setState(() => _paid = rows.any((p) => p['status'] == 'paid'));
-      }, onError: (_) {});
+      _paySub = supabase.from('payments').stream(primaryKey: ['id']).eq('ride_id', _payFor!).listen((rows) {
+            if (mounted) setState(() => _paid = rows.any((p) => p['status'] == 'paid'));
+          }, onError: (_) {});
     }
   }
 
@@ -216,96 +220,113 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     final ride = _ride;
     if (ride == null || ride['status'] != 'requested') return;
     try {
-      await supabase.rpc('dispatch_next_rider', params: {'p_ride_id': ride['id']});
+      _noteOffer(
+        ride['id'] as String,
+        await supabase.rpc('dispatch_next_rider', params: {'p_ride_id': ride['id']}),
+      );
     } catch (_) {}
+  }
+
+  /// The server answers with the new offer when it asks another rider.
+  void _noteOffer(String rideId, Object? offer) {
+    if (offer is! Map || offer['id'] == null) return;
+    final ends = localTime(offer['expires_at']);
+    if (ends == null || !mounted) return;
+    setState(() {
+      if (_offerFor != rideId) _offerCount = 0;
+      _offerFor = rideId;
+      _offerCount++;
+      _offerEnds = ends;
+      _offerSeconds = ends.difference(DateTime.now()).inSeconds.clamp(1, 120);
+    });
   }
 
   // ----------------------------------------------------------------- request
 
-  Future<void> _setDropoff(LatLng p) async {
+  Future<void> _search({bool changePickup = false, Place? pickup, Place? dropoff}) async {
+    final picked = await Navigator.of(context).push<TripPlaces>(MaterialPageRoute(
+      builder: (_) => SearchScreen(
+        pickup: pickup ?? _pickup,
+        dropoff: dropoff,
+        recent: _recent,
+        fares: _fares,
+        changePickup: changePickup,
+      ),
+    ));
+    if (picked == null || !mounted) return;
     setState(() {
-      _dropoff = p;
-      _dropoffAddress = 'Finding address...';
+      final ride = _ride;
+      if (ride != null && !activeRideStatuses.contains(ride['status'])) _dismissed.add(ride['id'] as String);
+      _pickup = picked.pickup;
+      _dropoff = picked.dropoff;
       _error = null;
     });
-    _fitRoute();
-    final address = await _addressFor(p);
-    if (mounted && _dropoff == p) {
-      setState(() => _dropoffAddress = address ?? 'Dropped pin');
-    }
+    _refreshFares();
   }
 
-  void _fitRoute() {
-    final a = _pickup, b = _dropoff, m = _map;
-    if (a == null || b == null || m == null) return;
-    final bounds = LatLngBounds(
-      southwest: LatLng(a.latitude < b.latitude ? a.latitude : b.latitude, a.longitude < b.longitude ? a.longitude : b.longitude),
-      northeast: LatLng(a.latitude > b.latitude ? a.latitude : b.latitude, a.longitude > b.longitude ? a.longitude : b.longitude),
-    );
-    m.animateCamera(CameraUpdate.newLatLngBounds(bounds, 90)).catchError((_) {});
+  Future<void> _refreshFares() async {
+    await _loadFares();
+    if (mounted) setState(() {});
   }
 
-  void _recenter() {
-    final p = _pickup;
-    if (p != null) _map?.animateCamera(CameraUpdate.newLatLngZoom(p, 15));
-  }
-
-  double? get _distanceKm {
-    if (_pickup == null || _dropoff == null) return null;
-    final meters = Geolocator.distanceBetween(
-        _pickup!.latitude, _pickup!.longitude, _dropoff!.latitude, _dropoff!.longitude);
-    final km = meters / 1000 * _roadFactor;
-    return km < 0.1 ? 0.1 : double.parse(km.toStringAsFixed(2));
-  }
-
-  double? get _durationMin {
-    final km = _distanceKm;
-    if (km == null) return null;
-    return double.parse((km / _avgSpeedKmh * 60).clamp(1, 600).toStringAsFixed(1));
-  }
-
-  /// Same formula the server uses; the server's number is the one that counts.
-  double? get _fare {
-    final km = _distanceKm, min = _durationMin, f = _fares;
-    if (km == null || min == null || f == null) return null;
-    num n(String k) => num.parse('${f[k]}');
-    final raw = n('base_fare') + n('per_km') * km + n('per_min') * min;
-    final fare = raw < n('min_fare') ? n('min_fare') : raw;
-    return double.parse(fare.toStringAsFixed(2));
+  void _choose(Place p) {
+    setState(() {
+      _dropoff = p;
+      _error = null;
+    });
+    _refreshFares();
   }
 
   Future<void> _requestRide() async {
+    final drop = _dropoff!;
+    final trip = TripEstimate.between(_pickup.at, drop.at);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final ride = await supabase.rpc('request_ride', params: {
-        'p_pickup_lat': _pickup!.latitude,
-        'p_pickup_lng': _pickup!.longitude,
-        'p_pickup_address': _pickupAddress,
-        'p_dropoff_lat': _dropoff!.latitude,
-        'p_dropoff_lng': _dropoff!.longitude,
-        'p_dropoff_address': _dropoffAddress,
-        'p_distance_km': _distanceKm,
-        'p_duration_min': _durationMin,
+        'p_pickup_lat': _pickup.at.latitude,
+        'p_pickup_lng': _pickup.at.longitude,
+        'p_pickup_address': _pickup.name,
+        'p_dropoff_lat': drop.at.latitude,
+        'p_dropoff_lng': drop.at.longitude,
+        'p_dropoff_address': drop.name,
+        'p_distance_km': trip.km,
+        'p_duration_min': trip.minutes,
       });
-      final id = (ride as Map)['id'];
-      await supabase.rpc('dispatch_next_rider', params: {'p_ride_id': id});
+      final id = (ride as Map)['id'] as String;
+      if (mounted) setState(() => _ride = Map<String, dynamic>.from(ride));
+      _noteOffer(id, await supabase.rpc('dispatch_next_rider', params: {'p_ride_id': id}));
     } catch (e) {
-      _error = e.toString().contains('Invalid trip')
+      final m = e.toString();
+      _error = m.contains('Invalid trip')
           ? 'That trip is too far. Rides are limited to 100 km.'
-          : e.toString().contains('active ride')
-          ? 'You already have an active ride.'
-          : e.toString().contains('suspended')
-              ? 'Your account is suspended. Contact support.'
-              : 'Could not request a ride. Try again.';
+          : m.contains('active ride')
+              ? 'You already have an active ride.'
+              : m.contains('suspended')
+                  ? 'Your account is suspended.'
+                  : 'Could not request a ride. Try again.';
     }
     if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _cancelRide() async {
-    setState(() => _busy = true);
+    final waiting = _ride!['status'] == 'requested';
+    if (!waiting) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Cancel this ride?',
+        text: 'Your rider is already on the way.',
+        confirm: 'Cancel ride',
+        cancel: 'Keep ride',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await supabase.rpc('update_ride_status', params: {
         'p_ride_id': _ride!['id'],
@@ -324,430 +345,520 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _dropoff = null;
       _error = null;
     });
+    _loadRecent().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
-  Future<void> _call(String phone) async {
-    try {
-      await launchUrl(Uri(scheme: 'tel', path: phone));
-    } catch (_) {}
+  /// Puts a ride that found no rider, or was cancelled, back on the confirm page.
+  (Place, Place)? _placesOf(Map<String, dynamic> ride) {
+    final a = latLngOf(ride, 'pickup_'), b = latLngOf(ride, 'dropoff_');
+    if (a == null || b == null) return null;
+    return (Place(a, '${ride['pickup_address'] ?? 'Pickup'}'), Place(b, '${ride['dropoff_address'] ?? 'Drop-off'}'));
+  }
+
+  void _again(Map<String, dynamic> ride) {
+    final places = _placesOf(ride);
+    setState(() {
+      _dismissed.add(ride['id'] as String);
+      _error = null;
+      if (places != null) {
+        _pickup = places.$1;
+        _dropoff = places.$2;
+      }
+    });
+    if (places != null) _requestRide();
+  }
+
+  void _openSafety() {
+    final ride = _ride;
+    final onTrip = ride != null && const ['assigned', 'arriving', 'in_progress'].contains(ride['status']);
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => SafetyScreen(
+        ride: onTrip ? ride : null,
+        otherPerson: onTrip ? personName(_riderInfo?['full_name']) : null,
+        bike: onTrip ? _riderInfo : null,
+      ),
+    ));
   }
 
   // ------------------------------------------------------------------- build
 
   /// Is there a ride the screen should show instead of the request panel?
   bool _showable(Map<String, dynamic>? ride) {
-    if (ride == null) return false;
+    if (ride == null || _dismissed.contains(ride['id'])) return false;
     final s = ride['status'] as String;
     if (activeRideStatuses.contains(s)) return true;
-    if (_dismissed.contains(ride['id'])) return false;
     final within = s == 'completed' ? const Duration(hours: 12) : const Duration(minutes: 3);
     return isRecent(ride['updated_at'] as String?, within);
   }
 
-  LatLng? _coord(Map<String, dynamic> ride, String prefix) {
-    final lat = double.tryParse('${ride['${prefix}_lat']}');
-    final lng = double.tryParse('${ride['${prefix}_lng']}');
-    return lat == null || lng == null ? null : LatLng(lat, lng);
-  }
-
-  Set<Marker> _markers() {
-    final ride = _ride;
-    final markers = <Marker>{};
-    if (_showable(ride) && activeRideStatuses.contains(ride!['status'])) {
-      final pickup = _coord(ride, 'pickup');
-      final drop = _coord(ride, 'dropoff');
-      if (pickup != null) {
-        markers.add(Marker(
-          markerId: const MarkerId('pickup'),
-          position: pickup,
-          infoWindow: const InfoWindow(title: 'Pickup'),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-        ));
-      }
-      if (drop != null) {
-        markers.add(Marker(
-          markerId: const MarkerId('dropoff'),
-          position: drop,
-          infoWindow: const InfoWindow(title: 'Drop-off'),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
-        ));
-      }
-      if (_riderPos != null) {
-        markers.add(Marker(
-          markerId: const MarkerId('rider'),
-          position: _riderPos!,
-          infoWindow: const InfoWindow(title: 'Your rider'),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-        ));
-      }
-    } else if (_dropoff != null) {
-      markers.add(Marker(
-        markerId: const MarkerId('dropoff'),
-        position: _dropoff!,
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
-      ));
-    }
-    return markers;
-  }
-
-  Set<Polyline> _lines() {
-    final ride = _ride;
-    LatLng? a, b;
-    if (_showable(ride) && activeRideStatuses.contains(ride!['status'])) {
-      a = _coord(ride, 'pickup');
-      b = _coord(ride, 'dropoff');
-    } else {
-      a = _pickup;
-      b = _dropoff;
-    }
-    if (a == null || b == null) return {};
-    return {
-      Polyline(
-        polylineId: const PolylineId('route'),
-        points: [a, b],
-        color: OkadaColors.terracotta,
-        width: 4,
-        patterns: [PatternItem.dash(18), PatternItem.gap(10)],
-      ),
-    };
+  void _tellShell(bool full) {
+    if (full == _wasFull) return;
+    _wasFull = full;
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.onFullScreen?.call(full));
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return Scaffold(
-        body: Align(
-          alignment: Alignment.bottomCenter,
-          child: SheetPanel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-              Skeleton(width: 140, height: 24),
-              SizedBox(height: 16),
-              Skeleton(height: 52, radius: 20),
-              SizedBox(height: 12),
-              Skeleton(height: 52, radius: 20),
-            ]),
-          ),
-        ),
+    final ride = _ride;
+    final showRide = _showable(ride);
+    _tellShell(showRide || _dropoff != null);
+
+    if (showRide) {
+      return switch (ride!['status'] as String) {
+        'requested' => _finding(ride),
+        'assigned' || 'arriving' => _onTheWay(ride),
+        'in_progress' => _onTrip(ride),
+        'completed' => _finished(ride),
+        'cancelled' => _cancelled(ride),
+        _ => _noRider(ride),
+      };
+    }
+    if (_dropoff != null) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !_busy) setState(() => _dropoff = null);
+        },
+        child: _confirm(_dropoff!),
       );
     }
-    final start = _pickup ?? _ho;
-    final showRide = _showable(_ride);
+    return _home();
+  }
+
+  Widget _back(VoidCallback onPressed) =>
+      Align(alignment: Alignment.centerLeft, child: MapButton(icon: 'arrow-left', label: 'Back', onPressed: onPressed));
+
+  Widget get _shield =>
+      MapButton(icon: 'shield-check', label: 'Safety', color: OkadaColors.forest, onPressed: _openSafety);
+
+  Widget _home() {
     return Scaffold(
-      body: Stack(
-        children: [
-          GoogleMap(
-            initialCameraPosition: CameraPosition(target: start, zoom: 15),
-            myLocationEnabled: _pickup != null,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            mapToolbarEnabled: false,
-            style: kOkadaMapStyle,
-            onMapCreated: (c) => _map = c,
-            onTap: showRide ? null : _setDropoff,
-            markers: _markers(),
-            polylines: _lines(),
-          ),
-          if (!showRide && _dropoff != null)
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: RoundButton(
-                  icon: Icons.arrow_back,
-                  label: 'Change destination',
-                  onPressed: () => setState(() {
-                    _dropoff = null;
-                    _error = null;
-                  }),
-                ),
-              ),
-            ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 12, bottom: 12),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: RoundButton(icon: Icons.my_location, label: 'Centre on my location', onPressed: _recenter),
-                  ),
-                ),
-                SheetPanel(child: _panel(context, showRide)),
-              ],
-            ),
-          ),
+      body: MapWithSheet(
+        map: (padding) => OkadaMap(
+          center: _pickup.at,
+          fit: _loading ? const [] : [_pickup.at],
+          padding: padding,
+          markers: _loading ? const {} : {OkadaPins.pickup(_pickup.at)},
+          showMe: _located,
+        ),
+        top: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            widget.standalone
+                ? MapButton(icon: 'arrow-left', label: 'Back', onPressed: () => Navigator.of(context).maybePop())
+                : const WordmarkChip(),
+            _shield,
+          ]),
         ],
+        aboveSheet: MapButton(icon: 'locate-fixed', label: 'Go to my location', onPressed: _recenter),
+        sheet: SheetPanel(
+          safeBottom: widget.standalone,
+          maxHeightFactor: 0.6,
+          child: _loading
+              ? const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Align(alignment: Alignment.centerLeft, child: Skeleton(width: 170)),
+                  SizedBox(height: 14),
+                  Skeleton(height: 60, radius: kButtonRadius),
+                  SizedBox(height: 18),
+                  Align(alignment: Alignment.centerLeft, child: Skeleton(width: 210)),
+                  SizedBox(height: 14),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(
+                    _located ? 'Pickup: ${_pickup.name}' : 'Your location is off. You can still type your pickup.',
+                    style: archivo(15, color: OkadaColors.muted),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
+                  Material(
+                    color: OkadaColors.quiet,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(kButtonRadius),
+                      side: const BorderSide(color: OkadaColors.fieldBorder, width: 1.4),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _search(changePickup: !_located),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 60),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(children: [
+                            const AppIcon('search'),
+                            const SizedBox(width: 12),
+                            Text('Where to?', style: archivo(19, weight: 650, height: 1.3)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                  for (var i = 0; i < _recent.length && i < 2; i++)
+                    ListRow(
+                      icon: 'history',
+                      title: _recent[i].name,
+                      subtitle: _recentDetail(_recent[i]),
+                      divider: i == 0 && _recent.length > 1,
+                      chevron: false,
+                      onTap: () => _choose(_recent[i]),
+                    ),
+                ]),
+        ),
       ),
     );
   }
 
-  Widget _errorLine(ThemeData theme) {
-    if (_error == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(children: [
-        Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
-        const SizedBox(width: 8),
-        Expanded(child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
-      ]),
-    );
+  String _recentDetail(Place p) {
+    final trip = TripEstimate.between(_pickup.at, p.at);
+    final fare = trip.tooFar ? null : FareParts.of(_fares, trip.km, trip.minutes);
+    return [km(trip.km), if (fare != null) cedi(fare.total)].join(' · ');
   }
 
-  Widget _panel(BuildContext context, bool showRide) {
-    final theme = Theme.of(context);
-    if (showRide) return _ridePanel(theme, _ride!);
-    return _dropoff == null ? _whereTo(theme) : _confirm(theme);
-  }
-
-  Widget _whereTo(ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Where to?', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Row(children: [
-          const Icon(Icons.touch_app_outlined, size: 18, color: OkadaColors.inkSoft),
-          const SizedBox(width: 8),
-          Text('Tap the map to drop a pin.', style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
-        ]),
-        if (_recent.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          for (final r in _recent)
-            InfoRow(
-              icon: Icons.history,
-              title: r.address,
-              onTap: () {
-                _map?.animateCamera(CameraUpdate.newLatLngZoom(r.pos, 15));
-                _setDropoff(r.pos);
-              },
+  Widget _confirm(Place drop) {
+    final trip = TripEstimate.between(_pickup.at, drop.at);
+    final fare = FareParts.of(_fares, trip.km, trip.minutes);
+    return Scaffold(
+      body: MapWithSheet(
+        map: (padding) => OkadaMap(
+          center: _pickup.at,
+          fit: [_pickup.at, drop.at],
+          padding: padding,
+          markers: {OkadaPins.pickup(_pickup.at), OkadaPins.dropoff(drop.at)},
+          polylines: routeLine(_pickup.at, drop.at),
+        ),
+        top: [_back(() => setState(() => _dropoff = null))],
+        sheet: SheetPanel(
+          actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (trip.tooFar)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: ErrorLine('That trip is too far. Rides are limited to 100 km.', top: 0),
+              )
+            else if (_error != null)
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: ErrorLine(_error, top: 0)),
+            AppButton('Request okada', busy: _busy, onPressed: trip.tooFar || fare == null ? null : _requestRide),
+          ]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Your fare', style: archivo(15, color: OkadaColors.muted, height: 1.3)),
+            Row(children: [
+              Expanded(
+                child: fare == null
+                    ? const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8), child: Skeleton(width: 170, height: 32)),
+                      )
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(cedi(fare.total), style: OkadaText.fare),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(km(trip.km), style: OkadaText.small.copyWith(fontSize: 15)),
+                Text('About ${trip.minutes.round()}\u00A0min', style: OkadaText.small.copyWith(fontSize: 15)),
+              ]),
+            ]),
+            const SizedBox(height: 10),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: InkWell(
+                onTap: () => _search(dropoff: drop),
+                child: Text('${_pickup.name} to ${drop.name}', style: OkadaText.row),
+              ),
             ),
-        ],
-        _errorLine(theme),
-      ],
-    );
-  }
-
-  Widget _confirm(ThemeData theme) {
-    final km = _distanceKm!, fare = _fare;
-    final tooFar = km > 100;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Confirm your trip', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 14),
-        RouteRows(pickup: _pickupAddress, dropoff: _dropoffAddress),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: OkadaColors.sand,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: OkadaColors.moss, width: 1.5),
-          ),
-          child: Row(children: [
-            const Icon(Icons.two_wheeler, size: 30, color: OkadaColors.moss),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('OKADA Bike', style: theme.textTheme.titleMedium),
-                Text('${km.toStringAsFixed(1)} km · about ${_durationMin!.round()} min',
-                    style: theme.textTheme.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+            const Divider(),
+            if (fare == null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: AppButton('Get the fare again', kind: ButtonKind.text, onPressed: _refreshFares),
+              )
+            else if (fare.isMinimum)
+              ValueRow('Lowest fare', cedi(fare.minimum))
+            else ...[
+              ValueRow('Starting fare', cedi(fare.base)),
+              ValueRow('${km(trip.km)} at ${cedi(fare.perKm)} per km', cedi(fare.distancePart)),
+              if (fare.perMin > 0)
+                ValueRow('${trip.minutes.round()} min at ${cedi(fare.perMin)} per min', cedi(fare.timePart)),
+            ],
+            const ListRow(icon: 'wallet-cards', title: 'Mobile Money', subtitle: 'Pay after the ride'),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(children: [
+                const AppIcon('hard-hat', size: 22),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Your rider brings a helmet for you. Wear it for the whole ride.',
+                    style: archivo(15, height: 1.4),
+                  ),
+                ),
               ]),
             ),
-            Text(fare == null ? '' : cedi(fare),
-                style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
           ]),
         ),
-        const SizedBox(height: 6),
-        const InfoRow(
-          icon: Icons.payments_outlined,
-          title: 'Cash or Mobile Money',
-          subtitle: 'Pay your rider at the end of the trip',
+      ),
+    );
+  }
+
+  Widget _finding(Map<String, dynamic> ride) {
+    final pickup = latLngOf(ride, 'pickup_');
+    final ends = _offerFor == ride['id'] ? _offerEnds : null;
+    final left = ends?.difference(DateTime.now()).inSeconds ?? 0;
+    final live = ends != null && left > 0;
+    return Scaffold(
+      body: MapWithSheet(
+        map: (padding) => OkadaMap(
+          center: pickup ?? kHo,
+          zoom: 14,
+          fit: [if (pickup != null) pickup],
+          padding: padding,
+          markers: {if (pickup != null) OkadaPins.pickup(pickup)},
         ),
-        if (tooFar)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(children: [
-              Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('That trip is too far. Rides are limited to 100 km.',
-                    style: TextStyle(color: theme.colorScheme.error)),
+        sheet: SheetPanel(
+          actions: AppButton('Cancel request', kind: ButtonKind.outline, busy: _busy, onPressed: _cancelRide),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Asking the nearest riders', style: OkadaText.h3),
+            const SizedBox(height: 8),
+            Text('If one rider cannot come, we ask the next one.', style: OkadaText.bodyMuted),
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: live ? (1 - left / _offerSeconds).clamp(0.04, 1.0) : (reduceMotion(context) ? 0.5 : null),
+                minHeight: 8,
+                color: OkadaColors.forest,
+                backgroundColor: OkadaColors.line,
               ),
-            ]),
-          ),
-        _errorLine(theme),
-        FilledButton(
-          onPressed: _busy || tooFar ? null : _requestRide,
-          child: _busy
-              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(fare == null ? 'Request ride' : 'Request ride · ${cedi(fare)}'),
-        ),
-      ],
-    );
-  }
-
-  /// Minutes for the rider to reach the pickup, from the live position.
-  int? _etaMinutes(Map<String, dynamic> ride) {
-    final pos = _riderPos, pickup = _coord(ride, 'pickup');
-    if (pos == null || pickup == null) return null;
-    final km = Geolocator.distanceBetween(pos.latitude, pos.longitude, pickup.latitude, pickup.longitude) /
-        1000 *
-        _roadFactor;
-    return (km / _avgSpeedKmh * 60).ceil().clamp(1, 99);
-  }
-
-  Widget _ridePanel(ThemeData theme, Map<String, dynamic> ride) {
-    final status = ride['status'] as String;
-    final children = <Widget>[];
-    final fare = ride['fare_final'] ?? ride['fare_estimate'];
-
-    Widget route() => RouteRows(
-          pickup: '${ride['pickup_address'] ?? 'Pin on map'}',
-          dropoff: '${ride['dropoff_address'] ?? 'Pin on map'}',
-        );
-
-    Widget fareRow() => InfoRow(
-          icon: Icons.payments_outlined,
-          title: 'Cash or Mobile Money',
-          value: cedi(fare),
-        );
-
-    switch (status) {
-      case 'requested':
-        children.addAll([
-          Row(children: [
-            const LiveDot(),
-            const SizedBox(width: 10),
-            Text('Looking for a rider', style: theme.textTheme.headlineSmall),
-          ]),
-          const SizedBox(height: 14),
-          TripStepper(status: status),
-          const SizedBox(height: 8),
-          route(),
-          const SizedBox(height: 6),
-          fareRow(),
-          _errorLine(theme),
-          const SizedBox(height: 6),
-          OutlinedButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
-        ]);
-      case 'assigned' || 'arriving' || 'in_progress':
-        final eta = status == 'in_progress' ? null : _etaMinutes(ride);
-        final title = switch (status) {
-          'in_progress' => 'Trip in progress',
-          _ => eta == null ? 'Your rider is on the way' : 'Arriving in $eta min',
-        };
-        children.addAll([
-          Text(title, style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 14),
-          _riderCard(),
-          const SizedBox(height: 10),
-          TripStepper(status: status),
-          const SizedBox(height: 8),
-          route(),
-          const SizedBox(height: 6),
-          fareRow(),
-          _errorLine(theme),
-          if (status != 'in_progress') ...[
-            const SizedBox(height: 6),
-            OutlinedButton(onPressed: _busy ? null : _cancelRide, child: const Text('Cancel ride')),
-          ],
-        ]);
-      case 'completed':
-        final riderId = ride['rider_id'] as String?;
-        children.addAll([
-          Row(children: [
-            Expanded(child: Text('Trip complete', style: theme.textTheme.headlineSmall)),
-            _paid
-                ? const StatusPill(label: 'Paid', color: OkadaColors.moss, icon: Icons.check_circle_outline)
-                : const StatusPill(label: 'Payment due', color: OkadaColors.ochre, icon: Icons.schedule),
-          ]),
-          const SizedBox(height: 8),
-          Text(cedi(fare),
-              style: theme.textTheme.displaySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-          if (!_paid)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('Pay your rider in cash or Mobile Money.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
             ),
-          const Divider(height: 28),
-          if (riderId != null)
-            RatePanel(
-              key: ValueKey(ride['id']),
-              rideId: ride['id'] as String,
-              rateeId: riderId,
-              title: 'Rate your rider',
-              onDone: () => _dismiss(ride),
-            )
-          else
-            FilledButton(onPressed: () => _dismiss(ride), child: const Text('Done')),
-        ]);
-      case 'cancelled':
-        children.addAll([
-          Text('Ride cancelled', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 14),
-          FilledButton(onPressed: () => _dismiss(ride), child: const Text('OK')),
-        ]);
-      default: // no_rider_found
-        children.addAll([
-          Text('No rider nearby', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 4),
-          Text('Try again in a few minutes.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
-          const SizedBox(height: 14),
-          FilledButton(onPressed: () => _dismiss(ride), child: const Text('OK')),
-        ]);
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child:
+                    Text(live ? 'Rider $_offerCount has the request' : 'Looking for a rider', style: OkadaText.small),
+              ),
+              if (live)
+                Text(
+                  '0:${left.toString().padLeft(2, '0')} left',
+                  style: archivo(14, color: OkadaColors.muted, tabular: true),
+                ),
+            ]),
+            const SizedBox(height: 14),
+            const Divider(),
+            ValueRow('To ${ride['dropoff_address'] ?? 'your drop-off'}', cedi(ride['fare_estimate']), divider: false),
+            ErrorLine(_error, top: 4),
+          ]),
+        ),
+      ),
     );
   }
 
-  Widget _riderCard() {
+  Widget _riderRow() {
     final info = _riderInfo;
     if (info == null) {
       return const Row(children: [
-        Skeleton(width: 52, height: 52, radius: 26),
-        SizedBox(width: 12),
+        Skeleton(width: 56, height: 56, radius: 28),
+        SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Skeleton(width: 140, height: 14),
+            Skeleton(width: 140),
             SizedBox(height: 8),
             Skeleton(width: 100, height: 12),
           ]),
         ),
       ]);
     }
-    final t = Theme.of(context).textTheme;
-    final count = int.tryParse('${info['rating_count']}') ?? 0;
-    final rating = count == 0 ? 'New rider' : '★ ${info['rating_avg']} · $count rides';
+    final name = personName(info['full_name'], fallback: 'Your rider');
     final phone = info['phone'] as String?;
-    final name = '${info['full_name'] ?? 'Your rider'}';
-    final plate = '${info['plate_number'] ?? ''}';
     return Row(children: [
-      Avatar(name: name, size: 52),
+      Avatar(name: name),
       const SizedBox(width: 12),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(rating, style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
-          Text('${info['vehicle_color'] ?? ''} ${info['vehicle_make'] ?? ''}'.trim(),
-              style: t.bodySmall?.copyWith(color: OkadaColors.inkSoft)),
+          Text(name, style: archivo(17, weight: 600, height: 1.3)),
+          RatingLine(rating: info['rating_avg'], count: info['rating_count']),
         ]),
       ),
-      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        if (plate.isNotEmpty) PlateChip(plate),
-        if (phone != null) ...[
-          const SizedBox(height: 8),
-          RoundButton(icon: Icons.call, label: 'Call rider', onPressed: () => _call(phone)),
-        ],
-      ]),
+      if (phone != null) ...[
+        const SizedBox(width: 10),
+        SquareButton(icon: 'message-square', label: 'Send a message', onPressed: () => messagePhone(phone)),
+        const SizedBox(width: 12),
+        SquareButton(icon: 'phone', label: 'Call', onPressed: () => callPhone(phone)),
+      ],
     ]);
+  }
+
+  Widget _onTheWay(Map<String, dynamic> ride) {
+    final pickup = latLngOf(ride, 'pickup_');
+    final first = firstName(_riderInfo?['full_name'], fallback: 'Your rider');
+    final away = _riderPos == null || pickup == null ? null : TripEstimate.roadKm(_riderPos!, pickup);
+    final plate = '${_riderInfo?['plate_number'] ?? ''}';
+    final title = away == null
+        ? '$first is on the way'
+        : away < 0.15
+            ? '$first is here'
+            : '$first is ${TripEstimate.minutesFor(away)} min away';
+    return Scaffold(
+      body: MapWithSheet(
+        map: (padding) => OkadaMap(
+          center: pickup ?? kHo,
+          fit: [if (pickup != null) pickup, if (_riderPos != null) _riderPos!],
+          padding: padding,
+          markers: {
+            if (pickup != null) OkadaPins.pickup(pickup),
+            if (_riderPos != null) OkadaPins.rider(_riderPos!, title: 'Your rider'),
+          },
+          polylines: routeLine(_riderPos, pickup),
+        ),
+        top: [Align(alignment: Alignment.centerRight, child: _shield)],
+        sheet: SheetPanel(
+          actions: ButtonPair(
+            AppButton('Cancel ride', kind: ButtonKind.outline, busy: _busy, onPressed: _cancelRide),
+            AppButton(
+              'Rider is here',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => CheckRiderScreen(ride: ride, rider: _riderInfo, onSafety: _openSafety),
+              )),
+            ),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title, style: OkadaText.h3),
+            if (_riderInfo != null) ...[
+              const SizedBox(height: 10),
+              Wrap(spacing: 12, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (plate.isNotEmpty) PlateChip(plate),
+                Text(bikeName(_riderInfo), style: OkadaText.bodyMuted),
+              ]),
+            ],
+            const SizedBox(height: 14),
+            const Divider(),
+            const SizedBox(height: 14),
+            _riderRow(),
+            const SizedBox(height: 14),
+            const Divider(),
+            const ListRow(
+              icon: 'badge-check',
+              title: 'Licence and motorbike checked',
+              subtitle: "Rider's licence, DVLA, insurance",
+              divider: false,
+            ),
+            ErrorLine(_error, top: 4),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _onTrip(Map<String, dynamic> ride) {
+    final pickup = latLngOf(ride, 'pickup_'), drop = latLngOf(ride, 'dropoff_');
+    final at = _riderPos;
+    final left = at == null || drop == null ? null : TripEstimate.minutesFor(TripEstimate.roadKm(at, drop));
+    return Scaffold(
+      body: MapWithSheet(
+        map: (padding) => OkadaMap(
+          center: at ?? pickup ?? kHo,
+          fit: [if (at != null) at else if (pickup != null) pickup, if (drop != null) drop],
+          padding: padding,
+          markers: {
+            if (drop != null) OkadaPins.dropoff(drop),
+            if (at != null) OkadaPins.rider(at, title: 'You are here'),
+          },
+          polylines: {...routeLine(pickup, at, done: true), ...routeLine(at ?? pickup, drop)},
+        ),
+        sheet: SheetPanel(
+          actions: AppButton('Emergency', icon: 'siren', kind: ButtonKind.dangerOutline, onPressed: _openSafety),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              children: [
+                Text(
+                  left == null
+                      ? 'You are on your way'
+                      : 'Arriving at ${clock(DateTime.now().add(Duration(minutes: left)))}',
+                  style: OkadaText.h3,
+                ),
+                if (left != null) Text('$left min left', style: OkadaText.small.copyWith(fontSize: 15)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('${ride['dropoff_address'] ?? 'Your drop-off'}', style: archivo(15.5, color: OkadaColors.muted)),
+            const SizedBox(height: 14),
+            const Divider(),
+            const SizedBox(height: 14),
+            _riderRow(),
+            const SizedBox(height: 14),
+            const Divider(),
+            ValueRow('Fare, paid when you arrive', cedi(ride['fare_estimate']), divider: false),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _finished(Map<String, dynamic> ride) {
+    final id = ride['id'] as String;
+    if (_paid || _rateNow.contains(id)) {
+      return RatePage(
+        key: ValueKey('rate-$id'),
+        ride: ride,
+        rider: _riderInfo,
+        paid: _paid,
+        onDone: () => _dismiss(ride),
+      );
+    }
+    return PayPage(ride: ride, rider: _riderInfo, onRate: () => setState(() => _rateNow.add(id)));
+  }
+
+  Widget _noRider(Map<String, dynamic> ride) {
+    return PinnedPage(
+      header: TopBar(onBack: () => _dismiss(ride)),
+      padding: EdgeInsets.zero,
+      actions: [
+        AppButton('Try again', busy: _busy, onPressed: () => _again(ride)),
+        AppButton('Change pickup point', kind: ButtonKind.outline, onPressed: _busy ? null : () => _changePickup(ride)),
+      ],
+      children: [
+        LayoutBuilder(builder: (context, box) {
+          return Illustration('no-rider', width: box.maxWidth, fit: BoxFit.fitWidth);
+        }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 30, 20, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('No rider is\nfree right now', style: OkadaText.h2),
+            const SizedBox(height: 14),
+            Text('We asked the riders near your pickup. Nothing has been charged.', style: OkadaText.bodyMuted),
+          ]),
+        ),
+      ],
+    );
+  }
+
+  void _changePickup(Map<String, dynamic> ride) {
+    final places = _placesOf(ride);
+    _search(changePickup: true, pickup: places?.$1, dropoff: places?.$2);
+  }
+
+  Widget _cancelled(Map<String, dynamic> ride) {
+    final byRider = '${ride['cancel_reason'] ?? ''}'.toLowerCase().contains('rider');
+    return PinnedPage(
+      header: TopBar(onBack: () => _dismiss(ride)),
+      actions: [
+        AppButton('Request again', busy: _busy, onPressed: () => _again(ride)),
+        AppButton('Done', kind: ButtonKind.text, onPressed: _busy ? null : () => _dismiss(ride)),
+      ],
+      children: [
+        Text(byRider ? 'Your rider cancelled' : 'Your ride is cancelled', style: OkadaText.h2),
+        const SizedBox(height: 14),
+        Text('Nothing has been charged.', style: OkadaText.bodyMuted),
+        const SizedBox(height: 20),
+        const Divider(),
+        ValueRow('To', '${ride['dropoff_address'] ?? 'Your drop-off'}'),
+      ],
+    );
   }
 }
