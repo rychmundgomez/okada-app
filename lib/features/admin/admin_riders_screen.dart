@@ -85,7 +85,8 @@ class _AdminRidersScreenState extends State<AdminRidersScreen> {
             Text('Riders', style: OkadaText.h1),
             if (!loading && !snap.hasError) ...[
               const SizedBox(height: 4),
-              Text('$approved approved, ${count('Waiting')} waiting, ${count('Suspended')} suspended', style: OkadaText.small),
+              Text('$approved approved, ${count('Waiting')} waiting, ${count('Suspended')} suspended',
+                  style: OkadaText.small),
             ],
             const SizedBox(height: 14),
             TextField(
@@ -165,7 +166,13 @@ class RiderProfileScreen extends StatefulWidget {
 }
 
 class _RiderProfileScreenState extends State<RiderProfileScreen> {
-  static const _reasons = ['Unsafe riding', 'No helmet for passenger', 'Asked for more money', 'Papers ended', 'Something else'];
+  static const _reasons = [
+    'Unsafe riding',
+    'No helmet for passenger',
+    'Asked for more money',
+    'Papers ended',
+    'Something else'
+  ];
 
   late Map<String, dynamic> _rider = widget.rider;
   late Future<(List<Map<String, dynamic>>, Map<String, Map<String, dynamic>>)> _data = _load();
@@ -219,7 +226,8 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
               const SizedBox(height: 4),
               Text('The rider goes offline now. Choose a reason.', style: OkadaText.bodyMuted),
               const SizedBox(height: 8),
-              for (final r in _reasons) ListRow(title: r, onTap: () => Navigator.pop(context, r), divider: r != _reasons.last),
+              for (final r in _reasons)
+                ListRow(title: r, onTap: () => Navigator.pop(context, r), divider: r != _reasons.last),
             ]),
           ),
         ),
@@ -268,7 +276,8 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
         if (phone != null)
           ButtonPair(
             AppButton('Call', icon: 'phone', kind: ButtonKind.outline, onPressed: () => callPhone(phone)),
-            AppButton('Send SMS', icon: 'message-square', kind: ButtonKind.outline, onPressed: () => messagePhone(phone)),
+            AppButton('Send SMS',
+                icon: 'message-square', kind: ButtonKind.outline, onPressed: () => messagePhone(phone)),
           ),
         const SizedBox(height: 20),
         FutureBuilder<(List<Map<String, dynamic>>, Map<String, Map<String, dynamic>>)>(
@@ -284,7 +293,9 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
         Text(suspended ? 'This rider is suspended' : 'Suspend this rider', style: OkadaText.section),
         const SizedBox(height: 4),
         Text(
-          suspended ? 'The rider cannot go online until you reinstate the account.' : 'The rider goes offline and gets no more requests.',
+          suspended
+              ? 'The rider cannot go online until you reinstate the account.'
+              : 'The rider goes offline and gets no more requests.',
           style: OkadaText.bodyMuted,
         ),
         const SizedBox(height: 12),
@@ -319,7 +330,8 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
       ]),
       const SizedBox(height: 14),
       StatRow([
-        StatCell('Completed', total == 0 ? '–' : '${(done.length / total * 100).round()}%', note: '$cancelled cancelled'),
+        StatCell('Completed', total == 0 ? '–' : '${(done.length / total * 100).round()}%',
+            note: '$cancelled cancelled'),
         StatCell('Rider kept', cedi(kept), note: 'This week'),
       ]),
       const SizedBox(height: 24),
@@ -351,7 +363,8 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
       const SizedBox(height: 14),
       Text('Recent trips', style: OkadaText.section),
       const SizedBox(height: 4),
-      if (rides.isEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('No trips yet.', style: OkadaText.bodyMuted)),
+      if (rides.isEmpty)
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text('No trips yet.', style: OkadaText.bodyMuted)),
       for (final r in rides.take(5))
         ListRow(
           title: '${r['pickup_address'] ?? 'Pickup'} to ${r['dropoff_address'] ?? 'drop-off'}',

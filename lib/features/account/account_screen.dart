@@ -42,15 +42,15 @@ class _AccountScreenState extends State<AccountScreen> {
       final repo = RiderRepository();
       final rider = await repo.myRider();
       final docs = await repo.myLatestDocuments();
-      final offers = await supabase.from('ride_offers').select('status').eq('rider_id', uid).neq('status', 'pending').limit(500);
+      final offers =
+          await supabase.from('ride_offers').select('status').eq('rider_id', uid).neq('status', 'pending').limit(500);
       final rides = await supabase
           .from('rides')
           .select('status')
           .eq('rider_id', uid)
           .inFilter('status', ['completed', 'cancelled']).limit(500);
-      String? share(List<Map<String, dynamic>> rows, String good) => rows.isEmpty
-          ? null
-          : '${(rows.where((r) => r['status'] == good).length / rows.length * 100).round()}%';
+      String? share(List<Map<String, dynamic>> rows, String good) =>
+          rows.isEmpty ? null : '${(rows.where((r) => r['status'] == good).length / rows.length * 100).round()}%';
       if (!mounted) return;
       setState(() {
         _rider = rider;
@@ -141,7 +141,8 @@ class _AccountScreenState extends State<AccountScreen> {
           ListRow(
             icon: 'motorbike',
             title: 'Motorbike',
-            subtitle: [if (bike.isNotEmpty) bike, '${_rider?['plate_number'] ?? ''}'].where((e) => e.isNotEmpty).join(', '),
+            subtitle:
+                [if (bike.isNotEmpty) bike, '${_rider?['plate_number'] ?? ''}'].where((e) => e.isNotEmpty).join(', '),
             onTap: () => _push(const RiderRegistrationScreen(open: RegistrationPage.motorbike)),
           ),
         ],

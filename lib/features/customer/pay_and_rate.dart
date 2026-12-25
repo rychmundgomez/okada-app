@@ -177,7 +177,10 @@ class _RatePageState extends State<RatePage> {
                     ),
                   ),
                   ErrorLine(_error, top: 4),
-                  if (largeText(context)) ...[const SizedBox(height: 20), SizedBox(width: double.infinity, child: buttons)],
+                  if (largeText(context)) ...[
+                    const SizedBox(height: 20),
+                    SizedBox(width: double.infinity, child: buttons)
+                  ],
                 ]),
               ),
             ]),
@@ -218,7 +221,8 @@ class _TagChip extends StatelessWidget {
                   heightFactor: 1,
                   child: Text(
                     label,
-                    style: archivo(15, weight: 600, color: selected ? OkadaColors.forest : OkadaColors.ink, height: 1.3),
+                    style:
+                        archivo(15, weight: 600, color: selected ? OkadaColors.forest : OkadaColors.ink, height: 1.3),
                   ),
                 ),
               ),

@@ -116,11 +116,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   }
 
   void _watch() {
-    _offerSub = supabase
-        .from('ride_offers')
-        .stream(primaryKey: ['id'])
-        .eq('rider_id', _uid)
-        .listen(_onOffers, onError: (_) {});
+    _offerSub =
+        supabase.from('ride_offers').stream(primaryKey: ['id']).eq('rider_id', _uid).listen(_onOffers, onError: (_) {});
 
     _rideSub = supabase
         .from('rides')
@@ -220,13 +217,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _payFor = ride['id'] as String;
       _paid = false;
       _paySub?.cancel();
-      _paySub = supabase
-          .from('payments')
-          .stream(primaryKey: ['id'])
-          .eq('ride_id', _payFor!)
-          .listen((payments) {
-        if (mounted) setState(() => _paid = payments.any((p) => p['status'] == 'paid'));
-      }, onError: (_) {});
+      _paySub = supabase.from('payments').stream(primaryKey: ['id']).eq('ride_id', _payFor!).listen((payments) {
+            if (mounted) setState(() => _paid = payments.any((p) => p['status'] == 'paid'));
+          }, onError: (_) {});
     }
   }
 
@@ -308,8 +301,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _error = null;
     });
     try {
-      await supabase
-          .rpc('rider_confirm_payment', params: {'p_ride_id': _ride!['id'], 'p_method': 'mobile_money'});
+      await supabase.rpc('rider_confirm_payment', params: {'p_ride_id': _ride!['id'], 'p_method': 'mobile_money'});
       _paid = true;
     } catch (_) {
       _error = 'Could not save the payment. Try again.';
@@ -507,7 +499,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                     const SizedBox(width: 8),
                     Text(
                       online ? 'Online' : 'Offline',
-                      style: archivo(15, weight: 650, height: 1.35, color: online ? OkadaColors.white : OkadaColors.ink),
+                      style:
+                          archivo(15, weight: 650, height: 1.35, color: online ? OkadaColors.white : OkadaColors.ink),
                     ),
                   ]),
                 ),
@@ -585,6 +578,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           polylines: {...routeLine(pickup, drop), ...routeLine(_me, pickup, done: true)},
         ),
         sheet: SheetPanel(
+          alwaysPin: true,
           maxHeightFactor: 0.8,
           actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AppButton('Accept', big: true, busy: _busy, onPressed: () => _acceptOffer(offer)),
@@ -701,6 +695,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         ),
         top: [_directionsCard('Open the way to the pickup', pickup, 'corner-up-right')],
         sheet: SheetPanel(
+          alwaysPin: true,
           actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AppButton('I have arrived', big: true, busy: _busy, onPressed: () => _haveArrived(ride)),
             const SizedBox(height: 4),
@@ -788,6 +783,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         ),
         top: [_directionsCard('Open the way to the drop-off', drop, 'corner-up-left')],
         sheet: SheetPanel(
+          alwaysPin: true,
           actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AppButton('End trip', big: true, busy: _busy, onPressed: () => _endTrip(left)),
             const SizedBox(height: 10),

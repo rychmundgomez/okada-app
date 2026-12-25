@@ -56,7 +56,9 @@ class ApprovedScreen extends StatelessWidget {
                         child: Row(children: [
                           AppIcon(icon, size: 23, color: OkadaColors.reflective),
                           const SizedBox(width: 15),
-                          Expanded(child: Text(text, style: archivo(17, weight: 550, color: OkadaColors.white, height: 1.3))),
+                          Expanded(
+                              child:
+                                  Text(text, style: archivo(17, weight: 550, color: OkadaColors.white, height: 1.3))),
                         ]),
                       ),
                     if (large) ...[const SizedBox(height: 16), button],

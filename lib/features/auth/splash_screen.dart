@@ -29,7 +29,9 @@ class SplashScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(color: OkadaColors.reflective, borderRadius: BorderRadius.circular(5)),
-                    child: Text('Rider', textScaler: TextScaler.noScaling, style: archivo(20, weight: 650, color: OkadaColors.deepForest, height: 1.2)),
+                    child: Text('Rider',
+                        textScaler: TextScaler.noScaling,
+                        style: archivo(20, weight: 650, color: OkadaColors.deepForest, height: 1.2)),
                   )
                 else
                   Text(

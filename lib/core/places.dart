@@ -12,7 +12,8 @@ class Place {
   final DateTime? lastTrip;
 }
 
-bool _isPlusCode(String s) => RegExp(r'^[23456789CFGHJMPQRVWX]{4,}\+[23456789CFGHJMPQRVWX]*', caseSensitive: false).hasMatch(s);
+bool _isPlusCode(String s) =>
+    RegExp(r'^[23456789CFGHJMPQRVWX]{4,}\+[23456789CFGHJMPQRVWX]*', caseSensitive: false).hasMatch(s);
 
 /// A readable name from the phone's address lookup, or null.
 Place? _describe(LatLng at, Placemark m) {

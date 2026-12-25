@@ -45,7 +45,8 @@ class CheckRiderScreen extends StatelessWidget {
         const SizedBox(height: 18),
         const Divider(),
         ListRow(icon: 'scan-face', title: 'The rider is $name', subtitle: 'Ask for the name before you get on'),
-        const ListRow(icon: 'rectangle-ellipsis', title: 'The plate matches', subtitle: 'Do not ride if it is different'),
+        const ListRow(
+            icon: 'rectangle-ellipsis', title: 'The plate matches', subtitle: 'Do not ride if it is different'),
         const ListRow(
           icon: 'hard-hat',
           title: 'You have a helmet, strapped on',

@@ -1,0 +1,20 @@
+name: Commit check
+on:
+  push:
+    branches: [design-check]
+jobs:
+  each:
+    strategy:
+      fail-fast: false
+      matrix: { sha: ["b220760b705532bef39031c35f398d0480b4af56", "79bb0d2fa485a71ae56d78cfafe7beeec191bd6e", "f7d4c05574e86b994c125fe85410279934fb6be4", "5972c0fb03535db96be9859f0c79a6ad6754a3f1", "f1cc05b62838c306aff4e680d2c61ea9e2528132", "8fcb58121e3bdb8dda29b35811559dcc06222b4e"] }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ matrix.sha }}" }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.47.7", cache: true }
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter build apk --debug

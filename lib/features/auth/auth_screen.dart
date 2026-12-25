@@ -193,7 +193,7 @@ class _Welcome extends StatelessWidget {
                     alignment: Alignment.topLeft,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(20, box.maxHeight * 0.015, 20, 0),
-                      child: const Wordmark(width: 150),
+                      child: Wordmark(width: short && !large ? 124 : 150),
                     ),
                   ),
                 ),
@@ -233,27 +233,27 @@ class _PhoneField extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,
       child: TextField(
-      controller: controller,
-      autofocus: true,
-      keyboardType: TextInputType.phone,
-      autofillHints: const [AutofillHints.telephoneNumberNational],
-      textInputAction: TextInputAction.done,
-      inputFormatters: [_GhPhoneFormatter()],
-      onSubmitted: (_) => onSubmitted?.call(),
-      style: style,
-      decoration: InputDecoration(
-        contentPadding: const EdgeInsets.fromLTRB(0, 19, 16, 19),
-        prefixIconConstraints: const BoxConstraints(),
-        prefixIcon: Padding(
-          padding: const EdgeInsets.only(left: 18),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('+233', style: style),
-            const SizedBox(width: 12),
-            Container(width: 1, height: 26, color: OkadaColors.fieldBorder),
-            const SizedBox(width: 14),
-          ]),
+        controller: controller,
+        autofocus: true,
+        keyboardType: TextInputType.phone,
+        autofillHints: const [AutofillHints.telephoneNumberNational],
+        textInputAction: TextInputAction.done,
+        inputFormatters: [_GhPhoneFormatter()],
+        onSubmitted: (_) => onSubmitted?.call(),
+        style: style,
+        decoration: InputDecoration(
+          contentPadding: const EdgeInsets.fromLTRB(0, 19, 16, 19),
+          prefixIconConstraints: const BoxConstraints(),
+          prefixIcon: Padding(
+            padding: const EdgeInsets.only(left: 18),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('+233', style: style),
+              const SizedBox(width: 12),
+              Container(width: 1, height: 26, color: OkadaColors.fieldBorder),
+              const SizedBox(width: 14),
+            ]),
+          ),
         ),
-      ),
       ),
     );
   }

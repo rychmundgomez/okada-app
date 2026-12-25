@@ -106,11 +106,8 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
   bool get _approved => widget.rider['status'] == 'approved';
 
   Future<List<_DocView>> _load() async {
-    final rows = await supabase
-        .from('rider_documents')
-        .select()
-        .eq('rider_id', _riderId)
-        .order('created_at', ascending: false);
+    final rows =
+        await supabase.from('rider_documents').select().eq('rider_id', _riderId).order('created_at', ascending: false);
 
     // Latest document per type only.
     final latest = <String, Map<String, dynamic>>{};
@@ -186,7 +183,8 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
             child: Column(children: [
               TopBar(title: title, close: true, color: OkadaColors.white),
               Expanded(
-                child: InteractiveViewer(maxScale: 6, child: Center(child: Image.network(view.url!, fit: BoxFit.contain))),
+                child:
+                    InteractiveViewer(maxScale: 6, child: Center(child: Image.network(view.url!, fit: BoxFit.contain))),
               ),
             ]),
           ),

@@ -46,7 +46,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final results = await Future.wait<List<Map<String, dynamic>>>([
       supabase.from('rides').select('rider_id').inFilter('status', ['assigned', 'arriving', 'in_progress']),
       supabase.from('riders').select('id, status, is_online, created_at').order('created_at'),
-      supabase.from('rides').select('fare_final, commission_amount').eq('status', 'completed').gte('completed_at', today),
+      supabase
+          .from('rides')
+          .select('fare_final, commission_amount')
+          .eq('status', 'completed')
+          .gte('completed_at', today),
       supabase.from('complaints').select('created_at').neq('status', 'resolved').order('created_at'),
       supabase
           .from('rides')
@@ -139,7 +143,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _body(_Live d) {
-    final share = d.faresToday > 0 ? '${percent(d.commissionToday / d.faresToday)} of ${cedi(d.faresToday)}' : 'No fares yet';
+    final share =
+        d.faresToday > 0 ? '${percent(d.commissionToday / d.faresToday)} of ${cedi(d.faresToday)}' : 'No fares yet';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Trips on the road', style: archivo(15, color: OkadaColors.muted, height: 1.3)),
       Text('${d.onTheRoad}', style: archivo(56, weight: 800, width: 114, height: 1.1, tabular: true)),

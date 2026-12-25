@@ -46,8 +46,7 @@ String weekdayShort(int weekday) => _days[weekday - 1].substring(0, 3);
 String monthYear(DateTime d) => '${_months[d.month - 1].substring(0, 3)} ${d.year}';
 
 /// "18 December", with the year only when it is not this year.
-String longDate(DateTime d) =>
-    '${d.day} ${_months[d.month - 1]}${d.year == DateTime.now().year ? '' : ' ${d.year}'}';
+String longDate(DateTime d) => '${d.day} ${_months[d.month - 1]}${d.year == DateTime.now().year ? '' : ' ${d.year}'}';
 
 /// Whole days between two dates (daylight saving safe).
 int daysAgo(DateTime d) {
@@ -63,7 +62,11 @@ String whenLabel(Object? iso) {
   final d = localTime(iso);
   if (d == null) return '';
   final ago = daysAgo(d);
-  final day = ago <= 0 ? 'Today' : ago < 7 ? weekday(d) : longDate(d);
+  final day = ago <= 0
+      ? 'Today'
+      : ago < 7
+          ? weekday(d)
+          : longDate(d);
   return '$day, ${clock(d)}';
 }
 

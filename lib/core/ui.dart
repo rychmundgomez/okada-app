@@ -181,7 +181,8 @@ class ButtonPair extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (largeText(context)) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [first, const SizedBox(height: 10), second]);
+      return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [first, const SizedBox(height: 10), second]);
     }
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -322,7 +323,8 @@ class TopBar extends StatelessWidget {
           Expanded(
             child: title == null
                 ? const SizedBox.shrink()
-                : Text(title!, style: OkadaText.bar.copyWith(color: color), maxLines: 2, overflow: TextOverflow.ellipsis),
+                : Text(title!,
+                    style: OkadaText.bar.copyWith(color: color), maxLines: 2, overflow: TextOverflow.ellipsis),
           ),
           if (trailing != null) trailing!,
         ]),
@@ -392,16 +394,19 @@ class PinnedPage extends StatelessWidget {
 
 /// White sheet at the bottom of a map. Long content scrolls, buttons stay.
 class SheetPanel extends StatelessWidget {
-  const SheetPanel({super.key, required this.child, this.actions, this.maxHeightFactor = 0.72, this.safeBottom = true});
+  const SheetPanel({super.key, required this.child, this.actions, this.maxHeightFactor = 0.72, this.safeBottom = true, this.alwaysPin = false});
 
   final Widget child;
   final Widget? actions;
   final double maxHeightFactor;
   final bool safeBottom;
 
+  /// Keep the buttons in view even with very large text (riders on the road).
+  final bool alwaysPin;
+
   @override
   Widget build(BuildContext context) {
-    final pinned = actions != null && !largeText(context);
+    final pinned = actions != null && (alwaysPin || !largeText(context));
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * maxHeightFactor),
       decoration: const BoxDecoration(
@@ -418,7 +423,8 @@ class SheetPanel extends StatelessWidget {
             Flexible(
               child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(20, 20, 20, pinned ? 0 : 16),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                child:
+                    Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   child,
                   if (actions != null && !pinned) ...[const SizedBox(height: 14), actions!],
                 ]),
@@ -774,7 +780,8 @@ class ChoiceTile extends StatelessWidget {
                       border: Border.all(color: selected ? OkadaColors.forest : OkadaColors.muted, width: 1.4),
                     ),
                     child: selected
-                        ? const DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: OkadaColors.forest))
+                        ? const DecoratedBox(
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: OkadaColors.forest))
                         : null,
                   ),
                   const SizedBox(width: 14),
@@ -870,8 +877,8 @@ class Skeleton extends StatefulWidget {
 }
 
 class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat(reverse: true);
 
   @override
   void dispose() {

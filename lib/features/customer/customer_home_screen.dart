@@ -186,14 +186,11 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _riderPos = null;
       _loadRiderInfo(riderId);
       _riderLocSub?.cancel();
-      _riderLocSub = supabase
-          .from('rider_locations')
-          .stream(primaryKey: ['rider_id'])
-          .eq('rider_id', riderId)
-          .listen((rows) {
-        final at = rows.isEmpty ? null : latLngOf(rows.first);
-        if (at != null && mounted) setState(() => _riderPos = at);
-      }, onError: (_) {});
+      _riderLocSub =
+          supabase.from('rider_locations').stream(primaryKey: ['rider_id']).eq('rider_id', riderId).listen((rows) {
+                final at = rows.isEmpty ? null : latLngOf(rows.first);
+                if (at != null && mounted) setState(() => _riderPos = at);
+              }, onError: (_) {});
     }
 
     // Payment status for a finished ride.
@@ -201,13 +198,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       _payFor = ride['id'] as String;
       _paid = false;
       _paySub?.cancel();
-      _paySub = supabase
-          .from('payments')
-          .stream(primaryKey: ['id'])
-          .eq('ride_id', _payFor!)
-          .listen((rows) {
-        if (mounted) setState(() => _paid = rows.any((p) => p['status'] == 'paid'));
-      }, onError: (_) {});
+      _paySub = supabase.from('payments').stream(primaryKey: ['id']).eq('ride_id', _payFor!).listen((rows) {
+            if (mounted) setState(() => _paid = rows.any((p) => p['status'] == 'paid'));
+          }, onError: (_) {});
     }
   }
 
@@ -553,7 +546,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 child: fare == null
                     ? const Align(
                         alignment: Alignment.centerLeft,
-                        child: Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Skeleton(width: 170, height: 32)),
+                        child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8), child: Skeleton(width: 170, height: 32)),
                       )
                     : FittedBox(
                         fit: BoxFit.scaleDown,
@@ -643,7 +637,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             const SizedBox(height: 8),
             Row(children: [
               Expanded(
-                child: Text(live ? 'Rider $_offerCount has the request' : 'Looking for a rider', style: OkadaText.small),
+                child:
+                    Text(live ? 'Rider $_offerCount has the request' : 'Looking for a rider', style: OkadaText.small),
               ),
               if (live)
                 Text(
@@ -782,7 +777,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
               spacing: 12,
               children: [
                 Text(
-                  left == null ? 'You are on your way' : 'Arriving at ${clock(DateTime.now().add(Duration(minutes: left)))}',
+                  left == null
+                      ? 'You are on your way'
+                      : 'Arriving at ${clock(DateTime.now().add(Duration(minutes: left)))}',
                   style: OkadaText.h3,
                 ),
                 if (left != null) Text('$left min left', style: OkadaText.small.copyWith(fontSize: 15)),

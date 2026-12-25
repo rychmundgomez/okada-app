@@ -168,7 +168,8 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           child: Column(children: [
             RouteStop(first: true, label: 'Pickup', child: _field(_pickupText, _pickupFocus, widget.changePickup)),
-            RouteStop(first: false, label: 'Drop-off', child: _field(_dropoffText, _dropoffFocus, !widget.changePickup)),
+            RouteStop(
+                first: false, label: 'Drop-off', child: _field(_dropoffText, _dropoffFocus, !widget.changePickup)),
           ]),
         ),
         for (final p in past) _row(p, 'history'),
@@ -224,7 +225,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   String _lastTrip(DateTime d) {
     final ago = daysAgo(d);
-    return ago <= 0 ? 'today' : ago == 1 ? 'yesterday' : ago < 7 ? weekday(d) : longDate(d);
+    return ago <= 0
+        ? 'today'
+        : ago == 1
+            ? 'yesterday'
+            : ago < 7
+                ? weekday(d)
+                : longDate(d);
   }
 
   Widget _field(TextEditingController c, FocusNode f, bool autofocus) => SizedBox(

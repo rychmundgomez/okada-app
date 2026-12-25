@@ -50,7 +50,10 @@ class RouteStop extends StatelessWidget {
                 child,
               ]),
             ),
-            if (trailing != null) ...[const SizedBox(width: 10), Text(trailing!, style: OkadaText.money.copyWith(fontSize: 15))],
+            if (trailing != null) ...[
+              const SizedBox(width: 10),
+              Text(trailing!, style: OkadaText.money.copyWith(fontSize: 15))
+            ],
           ]),
         ),
       );
@@ -79,7 +82,8 @@ class _StopPainter extends CustomPainter {
     } else {
       canvas.drawLine(const Offset(x, 0), const Offset(x, y - 9), line);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(x, y), width: 12, height: 12), const Radius.circular(2)),
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: const Offset(x, y), width: 12, height: 12), const Radius.circular(2)),
         Paint()..color = OkadaColors.ink,
       );
     }

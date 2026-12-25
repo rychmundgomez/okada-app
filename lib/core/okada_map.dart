@@ -164,7 +164,8 @@ class _OkadaMapState extends State<OkadaMap> {
   @override
   Widget build(BuildContext context) {
     final map = GoogleMap(
-      initialCameraPosition: CameraPosition(target: widget.fit.isEmpty ? widget.center : widget.fit.first, zoom: widget.zoom),
+      initialCameraPosition:
+          CameraPosition(target: widget.fit.isEmpty ? widget.center : widget.fit.first, zoom: widget.zoom),
       style: kOkadaMapStyle,
       padding: widget.padding,
       markers: widget.markers,

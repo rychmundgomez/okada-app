@@ -26,8 +26,7 @@ const docIcons = {
 class RiderRepository {
   String get _uid => supabase.auth.currentUser!.id;
 
-  Future<Map<String, dynamic>?> myRider() =>
-      supabase.from('riders').select().eq('id', _uid).maybeSingle();
+  Future<Map<String, dynamic>?> myRider() => supabase.from('riders').select().eq('id', _uid).maybeSingle();
 
   Future<void> register({
     required String make,
@@ -54,11 +53,8 @@ class RiderRepository {
 
   /// Latest document per type, keyed by type.
   Future<Map<String, Map<String, dynamic>>> myLatestDocuments() async {
-    final rows = await supabase
-        .from('rider_documents')
-        .select()
-        .eq('rider_id', _uid)
-        .order('created_at', ascending: false);
+    final rows =
+        await supabase.from('rider_documents').select().eq('rider_id', _uid).order('created_at', ascending: false);
     final latest = <String, Map<String, dynamic>>{};
     for (final row in rows) {
       latest.putIfAbsent(row['type'] as String, () => row);

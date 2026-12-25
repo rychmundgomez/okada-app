@@ -71,11 +71,8 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
     try {
       final rider = await _repo.myRider();
       final docs = rider == null ? <String, Map<String, dynamic>>{} : await _repo.myLatestDocuments();
-      final profile = await supabase
-          .from('profiles')
-          .select('full_name')
-          .eq('id', supabase.auth.currentUser!.id)
-          .maybeSingle();
+      final profile =
+          await supabase.from('profiles').select('full_name').eq('id', supabase.auth.currentUser!.id).maybeSingle();
       if (!mounted) return;
       setState(() {
         _rider = rider;
@@ -108,9 +105,14 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
   }
 
   String? _status(String type) => _docs[type]?['status'] as String?;
-  List<String> get _missing => [for (final t in requiredDocTypes) if (_status(t) == null) t];
-  List<String> get _rejected =>
-      [for (final t in [...requiredDocTypes, ...optionalDocTypes]) if (_status(t) == 'rejected') t];
+  List<String> get _missing => [
+        for (final t in requiredDocTypes)
+          if (_status(t) == null) t
+      ];
+  List<String> get _rejected => [
+        for (final t in [...requiredDocTypes, ...optionalDocTypes])
+          if (_status(t) == 'rejected') t
+      ];
   bool get _hasRejected => _rejected.isNotEmpty;
   bool get _approved => _rider?['status'] == 'approved';
 
@@ -329,7 +331,10 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
 
   Widget _fix() {
     final bad = _rejected;
-    final rest = [for (final t in [...requiredDocTypes, ...optionalDocTypes]) if (!bad.contains(t)) t];
+    final rest = [
+      for (final t in [...requiredDocTypes, ...optionalDocTypes])
+        if (!bad.contains(t)) t
+    ];
     return PinnedPage(
       header: _bar('Documents'),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
