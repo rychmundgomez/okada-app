@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/ui.dart';
 import '../account/account_screen.dart';
 import '../admin/admin_dashboard_screen.dart';
+import '../admin/admin_riders_screen.dart';
+import '../admin/complaints_screen.dart';
 import '../admin/rider_approvals_screen.dart';
 import '../customer/customer_home_screen.dart';
 import '../customer/payment_screen.dart';
@@ -69,10 +71,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     return switch (_role) {
       'admin' => [
-        _Tab('Dashboard', 'radar', (k) => AdminDashboardScreen(key: k)),
-        _Tab('Approvals', 'file-search', (k) => RiderApprovalsScreen(key: k)),
-        account,
-      ],
+          _Tab('Live', 'radar', (k) => AdminDashboardScreen(key: k, onOpenTab: _open)),
+          _Tab('Riders', 'motorbike', (k) => AdminRidersScreen(key: k)),
+          _Tab('Documents', 'file-search', (k) => RiderApprovalsScreen(key: k)),
+          _Tab('Complaints', 'message-square-warning', (k) => ComplaintsScreen(key: k)),
+          account,
+        ],
       'rider' => [
           _Tab('Ride', 'map', (k) => RiderHomeScreen(key: k, profile: widget.profile, onFullScreen: _setFullScreen)),
           _Tab('Earnings', 'banknote', (k) => EarningsScreen(key: k)),
