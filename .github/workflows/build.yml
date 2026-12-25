@@ -1,0 +1,100 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_USER_HOME: /home/runner/.android-ci
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Same Flutter version as the PC.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.7"
+          cache: true
+
+      - name: Install
+        run: flutter pub get
+
+      # Errors stop the build; warnings and style hints don't.
+      - name: Check the code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # Keep the same test key between builds so updates install over the old app.
+      - name: Restore test signing key
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.android-ci/debug.keystore
+          key: okada-debug-keystore-v1
+
+      # Uses your release key if the GitHub secrets exist, otherwise the test key.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No release key set. Signed with the test key, so the AAB cannot go to Play Store."
+            STORE="$ANDROID_USER_HOME/debug.keystore"
+            [ -f "$STORE" ] || keytool -genkeypair -keystore "$STORE" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+          fi
+
+      - name: Build APK and AAB
+        id: build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::SUPABASE_URL or SUPABASE_ANON_KEY secret is missing: this build can't sign in, so it won't be published."
+          fi
+          [ -n "$MAPS_API_KEY" ] || echo "::warning::MAPS_API_KEY secret is missing: the map will be blank."
+          # Each build gets a higher version number.
+          ARGS=(--release --build-number="$GITHUB_RUN_NUMBER" --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY")
+          flutter build apk "${ARGS[@]}"
+          flutter build appbundle "${ARGS[@]}"
+
+      # Release files don't count toward the account's Actions storage limit.
+      - name: Publish to the Latest build release
+        if: github.ref == 'refs/heads/main' && steps.build.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          cp build/app/outputs/flutter-apk/app-release.apk "$OUT/OKADA.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "$OUT/OKADA.aab"
+          NOTES="Build $GITHUB_RUN_NUMBER from ${GITHUB_SHA::7}. Install OKADA.apk on a phone; upload OKADA.aab to Play Console."
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release edit latest-build --title "Latest build ($GITHUB_RUN_NUMBER)" --notes "$NOTES" --prerelease
+            gh release upload latest-build "$OUT/OKADA.apk" "$OUT/OKADA.aab" --clobber
+          else
+            gh release create latest-build "$OUT/OKADA.apk" "$OUT/OKADA.aab" --title "Latest build ($GITHUB_RUN_NUMBER)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi
+          git tag -f latest-build "$GITHUB_SHA" && git push -f origin latest-build
