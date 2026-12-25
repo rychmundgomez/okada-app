@@ -200,18 +200,6 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
     return PinnedPage(
       header: const TopBar(title: 'Document check'),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      actions: _approved
-          ? const []
-          : [
-              AppButton('Approve rider', icon: 'check', busy: _busy, onPressed: () => _setRiderStatus('approved')),
-              if (widget.rider['status'] != 'rejected')
-                AppButton(
-                  'Reject rider',
-                  icon: 'x',
-                  kind: ButtonKind.dangerOutline,
-                  onPressed: _busy ? null : () => _setRiderStatus('rejected'),
-                ),
-            ],
       children: [
         Row(children: [
           Expanded(
@@ -239,8 +227,8 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(children: [
-              const AppIcon('check', size: 18),
-              const SizedBox(width: 10),
+              const AppIcon('chevron-right', size: 18, color: OkadaColors.muted),
+              const SizedBox(width: 6),
               Expanded(child: Text(t, style: archivo(15, height: 1.3))),
             ]),
           ),
@@ -257,6 +245,22 @@ class _RiderReviewScreenState extends State<RiderReviewScreen> {
             ]);
           },
         ),
+        if (!_approved) ...[
+          const Divider(),
+          const SizedBox(height: 20),
+          Text('When all ${requiredDocTypes.length} are accepted', style: OkadaText.section),
+          const SizedBox(height: 12),
+          AppButton('Approve rider', busy: _busy, onPressed: () => _setRiderStatus('approved')),
+          if (widget.rider['status'] != 'rejected') ...[
+            const SizedBox(height: 10),
+            AppButton(
+              'Reject rider',
+              icon: 'x',
+              kind: ButtonKind.dangerOutline,
+              onPressed: _busy ? null : () => _setRiderStatus('rejected'),
+            ),
+          ],
+        ],
       ],
     );
   }

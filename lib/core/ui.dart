@@ -229,6 +229,27 @@ class WordmarkChip extends StatelessWidget {
       );
 }
 
+/// Plain green text that can be tapped, lined up with the text around it.
+class TextLink extends StatelessWidget {
+  const TextLink(this.label, {super.key, required this.onTap});
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label, style: archivo(16, weight: 650, color: OkadaColors.forest)),
+          ),
+        ),
+      );
+}
+
 // --------------------------------------------------------------------- pages
 
 /// Back arrow, title and an optional action.
@@ -247,7 +268,7 @@ class TopBar extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+        padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
         child: Row(children: [
           IconButton(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -401,7 +422,7 @@ class _MapWithSheetState extends State<MapWithSheet> {
         SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: widget.top),
           ),
         ),
@@ -517,11 +538,16 @@ class ValueRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 45),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: divider ? const BoxDecoration(border: Border(bottom: BorderSide(color: OkadaColors.line))) : null,
-        child: Row(children: [
-          Expanded(child: Text(label, style: strong ? OkadaText.money : OkadaText.bodyMuted.copyWith(height: 1.3))),
-          const SizedBox(width: 12),
-          Flexible(child: Text(value, style: OkadaText.money, textAlign: TextAlign.right)),
-        ]),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(children: [
+            Expanded(child: Text(label, style: strong ? OkadaText.money : OkadaText.bodyMuted.copyWith(height: 1.3))),
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.66),
+              child: Text(value, style: OkadaText.money, textAlign: TextAlign.right),
+            ),
+          ]),
+        ),
       );
 }
 
@@ -622,7 +648,7 @@ class RatingLine extends StatelessWidget {
     if (n == 0) return Text('No ratings yet', style: OkadaText.small);
     final avg = (num.tryParse('$rating') ?? 0).toStringAsFixed(1);
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      const AppIcon('star-filled', size: 15),
+      const AppIcon('star-filled', size: 14),
       const SizedBox(width: 6),
       Flexible(child: Text('$avg from $n ${n == 1 ? 'rating' : 'ratings'}', style: OkadaText.small)),
     ]);
@@ -914,7 +940,7 @@ class UnderlineTabs extends StatelessWidget {
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
                     margin: const EdgeInsets.only(right: 20),
-                    alignment: Alignment.center,
+                    alignment: Alignment.centerLeft,
                     decoration: BoxDecoration(
                       border: Border(
                         bottom: BorderSide(width: 3, color: i == index ? OkadaColors.forest : Colors.transparent),

@@ -28,7 +28,7 @@ class PayPage extends StatelessWidget {
         AppButton('Rate your ride', kind: ButtonKind.text, onPressed: onRate),
       ],
       children: [
-        const Illustration('payment', height: 200),
+        const Illustration('payment', height: 220),
         const SizedBox(height: 26),
         Text('Pay $fare\nto $first', style: OkadaText.h2, textAlign: TextAlign.center),
         const SizedBox(height: 14),
@@ -169,16 +169,10 @@ class _RatePageState extends State<RatePage> {
                       ),
                   ]),
                   const SizedBox(height: 12),
-                  InkWell(
+                  TextLink(
+                    'Report a problem instead',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => ReportScreen(ride: ride, asRider: false)),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      child: Text(
-                        'Report a problem instead',
-                        style: archivo(16, weight: 650, color: OkadaColors.forest),
-                      ),
                     ),
                   ),
                   ErrorLine(_error, top: 4),

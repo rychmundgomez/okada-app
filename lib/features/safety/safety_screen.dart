@@ -25,7 +25,7 @@ class SafetyScreen extends StatelessWidget {
     final bikeText = bikeName(bike);
     final who = [
       if (!asRider && (otherPerson ?? '').isNotEmpty) otherPerson!,
-      if (bikeText.isNotEmpty) asRider ? bikeText : bikeText.toLowerCase(),
+      if (bikeText.isNotEmpty) asRider ? bikeText : bikeText[0].toLowerCase() + bikeText.substring(1),
     ].join(', ');
 
     return PinnedPage(

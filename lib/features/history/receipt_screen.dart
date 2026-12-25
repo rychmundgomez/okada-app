@@ -78,7 +78,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       children: [
         if (pickup != null && drop != null)
           SizedBox(
-            height: 220,
+            height: 240,
             child: IgnorePointer(
               child: OkadaMap(
                 center: pickup,
@@ -100,7 +100,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
             ),
             const SizedBox(height: 12),
             const Divider(),
-            ValueRow('Date', '${dayLabel(started ?? DateTime.now())}'),
+            ValueRow('Date', dayLabel(started ?? DateTime.now())),
             if (_other != null)
               ValueRow(
                 widget.asRider ? 'Customer' : 'Rider',

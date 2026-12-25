@@ -100,7 +100,7 @@ class _ReportScreenState extends State<ReportScreen> {
             Expanded(
               child: Text(
                 '${r['pickup_address'] ?? 'Pickup'} to ${r['dropoff_address'] ?? 'drop-off'}'
-                '${when.isEmpty ? '' : ', ${when.replaceFirst('Today', 'today')}'}',
+                '${when.isEmpty ? '' : ', ${when.replaceFirst('Today,', 'today')}'}',
                 style: archivo(15, height: 1.4),
               ),
             ),

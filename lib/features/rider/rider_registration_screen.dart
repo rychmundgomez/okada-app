@@ -244,7 +244,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
             ? null
             : () => setState(() => _view = _rider == null ? _View.intro : _View.documents),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
       actions: [AppButton(editing ? 'Save' : 'Continue', busy: _busy, onPressed: _saveDetails)],
       children: [
         if (!editing) ...[
@@ -267,7 +267,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
     final registering = !_approved;
     return PinnedPage(
       header: _bar(registering ? 'Register' : 'Documents'),
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
       actions: [
         if (next != null) ...[
           Text('$added of ${all.length} added. We save as you go.', style: OkadaText.small),
@@ -298,11 +298,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: AppButton(
-                'Change my details',
-                kind: ButtonKind.text,
-                onPressed: () => setState(() => _view = _View.details),
-              ),
+              child: TextLink('Change my details', onTap: () => setState(() => _view = _View.details)),
             ),
           ),
       ],
@@ -391,7 +387,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
         ),
       ],
       children: [
-        const Illustration('documents', height: 178),
+        const Illustration('documents', height: 190),
         const SizedBox(height: 28),
         Text(
           suspended

@@ -115,7 +115,7 @@ class _AuthScreenState extends State<AuthScreen> {
         header: TopBar(onBack: () => _go(_Step.welcome)),
         actions: [AppButton('Send code', busy: _busy, onPressed: _sendCode)],
         children: [
-          Text('What is your phone number?', style: OkadaText.h2),
+          Text('What is your\nphone number?', style: OkadaText.h2),
           const SizedBox(height: 16),
           Text('We send a 6-digit code by SMS to confirm it is you.', style: OkadaText.bodyMuted),
           const SizedBox(height: 22),
@@ -136,7 +136,7 @@ class _AuthScreenState extends State<AuthScreen> {
           const SizedBox(height: 4),
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('Sent to ${phoneIntl(normalizeGhPhone(_phone.text))}. ', style: OkadaText.bodyMuted),
-            _Link('Change number', onTap: _busy ? null : () => _go(_Step.phone)),
+            TextLink('Change number', onTap: _busy ? null : () => _go(_Step.phone)),
           ]),
           const SizedBox(height: 6),
           CodeBoxes(controller: _code, length: 6, onChanged: () => setState(() => _error = null), onDone: _verify),
@@ -149,30 +149,10 @@ class _AuthScreenState extends State<AuthScreen> {
           else
             Align(
               alignment: Alignment.centerLeft,
-              child: _Link('Send a new code', onTap: _busy ? null : _sendCode),
+              child: TextLink('Send a new code', onTap: _busy ? null : _sendCode),
             ),
           ErrorLine(_error, top: 4),
         ],
-      );
-}
-
-class _Link extends StatelessWidget {
-  const _Link(this.label, {required this.onTap});
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Text(label, style: archivo(16, weight: 650, color: OkadaColors.forest)),
-          ),
-        ),
       );
 }
 
@@ -214,7 +194,7 @@ class _Welcome extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 26, 20, 16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('A verified okada, at the price you were shown', style: OkadaText.h1),
+                  Text('A verified okada,\nat the price you\nwere shown', style: OkadaText.h1),
                   const SizedBox(height: 12),
                   Text(
                     'See your fare and your rider before you get on. Pay with Mobile Money when you arrive.',

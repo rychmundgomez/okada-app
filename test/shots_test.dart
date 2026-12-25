@@ -196,6 +196,14 @@ Future<void> settle(WidgetTester t, [int n = 10]) async {
 
 Future<void> Function(WidgetTester) tapText(List<String> texts) => (t) async {
       for (final x in texts) {
+        for (var i = 0; i < 12 && find.text(x).evaluate().isEmpty; i++) {
+          await t.drag(find.byType(Scrollable).first, const Offset(0, -200), warnIfMissed: false);
+          await t.pump();
+        }
+        if (find.text(x).hitTestable().evaluate().isEmpty) {
+          await t.ensureVisible(find.text(x).first);
+          await t.pump();
+        }
         final f = find.text(x).hitTestable();
         await t.tap(f.evaluate().isEmpty ? find.text(x).first : f.first, warnIfMissed: true);
         await settle(t);
@@ -229,7 +237,7 @@ final shots = <Shot>[
   Shot('C07', () => SearchScreen(pickup: pick, recent: recents, fares: fares)),
   Shot('C07b', () => const PickOnMapScreen(start: LatLng(6.6, 0.47), forPickup: false)),
   Shot('C08', () => const AppGate(), data: () => customerDb(() => []), steps: tapText(['Ho Teaching Hospital'])),
-  Shot('C09', () => const AppGate(), data: () => customerDb(() => [ride('requested')]), offer: () => offer().first, steps: (t) => settle(t, 75)),
+  Shot('C09', () => const AppGate(), data: () => customerDb(() => [ride('requested')]), offer: () => {...offer().first, 'expires_at': iso(DateTime.now().add(const Duration(seconds: 27)))}, steps: (t) => settle(t, 75)),
   Shot('C10', () => const AppGate(), data: () => customerDb(() => [ride('no_rider_found')])),
   Shot('C10b', () => const AppGate(), data: () => customerDb(() => [ride('cancelled')])),
   Shot('C11', () => const AppGate(), data: () => customerDb(() => [ride('arriving')])),

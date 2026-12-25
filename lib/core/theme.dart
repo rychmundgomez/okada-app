@@ -29,7 +29,7 @@ TextStyle archivo(
   double width = 100,
   Color? color = OkadaColors.ink,
   double height = 1.4,
-  double? spacing,
+  double spacing = 0, // set, so text never picks up Material's default
   bool tabular = false,
 }) =>
     TextStyle(
@@ -45,11 +45,11 @@ TextStyle archivo(
 
 /// Text styles used on the screens.
 class OkadaText {
-  static final fareBig = archivo(52, weight: 800, width: 114, height: 1.1, tabular: true);
-  static final fare = archivo(42, weight: 800, width: 114, height: 1.1, tabular: true);
-  static final h1 = archivo(30, weight: 750, width: 112, height: 1.12);
-  static final h2 = archivo(28, weight: 750, width: 112, height: 1.12);
-  static final h3 = archivo(26, weight: 750, width: 112, height: 1.15);
+  static final fareBig = archivo(52, weight: 800, width: 114, height: 1.1, spacing: -0.5, tabular: true);
+  static final fare = archivo(42, weight: 800, width: 114, height: 1.1, spacing: -0.4, tabular: true);
+  static final h1 = archivo(30, weight: 750, width: 112, height: 1.12, spacing: -0.4);
+  static final h2 = archivo(28, weight: 750, width: 112, height: 1.12, spacing: -0.4);
+  static final h3 = archivo(26, weight: 750, width: 112, height: 1.15, spacing: -0.35);
   static final bar = archivo(20, weight: 650, width: 105, height: 1.2);
   static final section = archivo(18, weight: 650, height: 1.3);
   static final row = archivo(16, weight: 600, height: 1.3);

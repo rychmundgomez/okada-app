@@ -134,7 +134,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ListRow(
             icon: 'id-card',
             title: 'Documents',
-            subtitle: 'Ghana Card, licence, DVLA, insurance',
+            subtitle: 'Licence, DVLA, insurance',
             trailing: badge == null ? null : StatusBadge(badge.$1, tone: badge.$2),
             onTap: () => _push(const RiderRegistrationScreen(open: RegistrationPage.documents)),
           ),
