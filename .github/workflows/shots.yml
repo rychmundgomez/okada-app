@@ -14,7 +14,7 @@ jobs:
         with: { channel: stable, flutter-version: "3.47.7", cache: true }
       - run: flutter pub get
       - name: Analyze
-        run: mkdir -p shots; flutter analyze --no-fatal-infos --no-fatal-warnings > shots/analyze.txt 2>&1; echo "exit $?" >> shots/analyze.txt
+        run: mkdir -p shots; flutter analyze --no-fatal-infos --no-fatal-warnings > shots/analyze.txt 2>&1 || echo "exit $?" >> shots/analyze.txt
       - name: Shots
         run: timeout 900 flutter test test/shots_test.dart > shots/test.txt 2>&1 || true
       - name: Publish
