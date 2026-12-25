@@ -136,34 +136,42 @@ class _TripRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 60),
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: OkadaColors.line))),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(asRider ? '$from to $to' : to, style: OkadaText.row, maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (!asRider) ...[
-                const SizedBox(height: 1),
-                Text('From $from', style: OkadaText.small, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ],
-              Text(
-                asRider
-                    ? [
-                        if (at != null) clock(at),
-                        if (!ended) km(toDouble(r['distance_km'])),
-                        if (!mineAsRider) 'you were the customer',
-                      ].join(', ')
-                    : whenLabel(r['created_at']),
-                style: OkadaText.small,
-              ),
-            ]),
-          ),
-          const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(cedi(shown), style: ended ? OkadaText.money.copyWith(color: OkadaColors.muted) : OkadaText.money),
-            if (mineAsRider && status == 'completed') Text('Fare ${amount(fare)}', style: OkadaText.small),
-            if (badge != null) ...[const SizedBox(height: 5), StatusBadge(badge.$1, tone: badge.$2)],
-          ]),
-        ]),
+        child: largeText(context)
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _words(from, to, at, ended, mineAsRider),
+                const SizedBox(height: 6),
+                _money(shown, fare, ended, mineAsRider, status, badge, CrossAxisAlignment.start),
+              ])
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: _words(from, to, at, ended, mineAsRider)),
+                const SizedBox(width: 12),
+                _money(shown, fare, ended, mineAsRider, status, badge, CrossAxisAlignment.end),
+              ]),
       ),
     );
   }
+
+  Widget _words(String from, String to, DateTime? at, bool ended, bool mineAsRider) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(asRider ? '$from to $to' : to, style: OkadaText.row, maxLines: 3, overflow: TextOverflow.ellipsis),
+        if (!asRider) Text('From $from', style: OkadaText.small, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(
+          asRider
+              ? [
+                  if (at != null) clock(at),
+                  if (!ended) km(toDouble(ride['distance_km'])),
+                  if (!mineAsRider) 'you were the customer',
+                ].join(', ')
+              : whenLabel(ride['created_at']),
+          style: OkadaText.small,
+        ),
+      ]);
+
+  Widget _money(Object? shown, Object? fare, bool ended, bool mineAsRider, String status, (String, Tone)? badge,
+          CrossAxisAlignment align) =>
+      Column(crossAxisAlignment: align, children: [
+        Text(cedi(shown), style: ended ? OkadaText.money.copyWith(color: OkadaColors.muted) : OkadaText.money),
+        if (mineAsRider && status == 'completed') Text('Fare ${amount(fare)}', style: OkadaText.small),
+        if (badge != null) ...[const SizedBox(height: 5), StatusBadge(badge.$1, tone: badge.$2)],
+      ]);
 }

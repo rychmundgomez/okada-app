@@ -9,6 +9,39 @@ export 'theme.dart';
 
 bool reduceMotion(BuildContext c) => MediaQuery.disableAnimationsOf(c);
 
+/// Text follows the phone's size setting, but big headings and fares grow less
+/// than small text, so words do not break across lines.
+class _SoftScaler extends TextScaler {
+  const _SoftScaler(this.phone);
+  final TextScaler phone;
+
+  @override
+  double scale(double fontSize) {
+    final wanted = phone.scale(fontSize) / fontSize;
+    final limit = fontSize >= 24
+        ? 1.2
+        : fontSize <= 17
+            ? 1.8
+            : 1.8 - (fontSize - 17) / 7 * 0.6;
+    return fontSize * (wanted > limit ? limit : wanted);
+  }
+
+  @override
+  double get textScaleFactor => scale(16) / 16;
+
+  @override
+  bool operator ==(Object other) => other is _SoftScaler && other.phone == phone;
+
+  @override
+  int get hashCode => phone.hashCode;
+}
+
+/// Goes in `MaterialApp.builder`.
+Widget okadaTextScale(BuildContext context, Widget? child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: _SoftScaler(MediaQuery.textScalerOf(context))),
+      child: child ?? const SizedBox.shrink(),
+    );
+
 /// True when the phone's text size is set very large. Pages then let the
 /// buttons scroll with the content instead of pinning them to the bottom.
 bool largeText(BuildContext c) => MediaQuery.textScalerOf(c).scale(16) > 22;
@@ -34,12 +67,20 @@ class AppIcon extends StatelessWidget {
 }
 
 class Illustration extends StatelessWidget {
-  const Illustration(this.name, {super.key, this.height, this.width, this.fit = BoxFit.contain});
+  const Illustration(
+    this.name, {
+    super.key,
+    this.height,
+    this.width,
+    this.fit = BoxFit.contain,
+    this.alignment = Alignment.center,
+  });
 
   final String name;
   final double? height;
   final double? width;
   final BoxFit fit;
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) => SvgPicture.asset(
@@ -47,6 +88,7 @@ class Illustration extends StatelessWidget {
         height: height,
         width: width,
         fit: fit,
+        alignment: alignment,
         excludeFromSemantics: true,
       );
 }
@@ -495,6 +537,7 @@ class ListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final stack = trailing != null && largeText(context);
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -510,10 +553,11 @@ class ListRow extends StatelessWidget {
               children: [
                 Text(title, style: OkadaText.row),
                 if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, style: OkadaText.small),
+                if (stack) Padding(padding: const EdgeInsets.only(top: 6), child: trailing!),
               ],
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (trailing != null && !stack) ...[const SizedBox(width: 12), trailing!],
           if (trailing == null && onTap != null && chevron) ...[
             const SizedBox(width: 8),
             const AppIcon('chevron-right', size: 22, color: OkadaColors.muted),
@@ -647,11 +691,14 @@ class RatingLine extends StatelessWidget {
     final n = int.tryParse('$count') ?? 0;
     if (n == 0) return Text('No ratings yet', style: OkadaText.small);
     final avg = (num.tryParse('$rating') ?? 0).toStringAsFixed(1);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
+    final text = Text('$avg from $n ${n == 1 ? 'rating' : 'ratings'}', style: OkadaText.small);
+    final large = largeText(context);
+    final row = Row(mainAxisSize: MainAxisSize.min, children: [
       const AppIcon('star-filled', size: 14),
       const SizedBox(width: 6),
-      Flexible(child: Text('$avg from $n ${n == 1 ? 'rating' : 'ratings'}', style: OkadaText.small)),
+      large ? Flexible(child: text) : text,
     ]);
+    return large ? row : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: row);
   }
 }
 

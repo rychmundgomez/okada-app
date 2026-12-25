@@ -13,6 +13,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.47.7", cache: true }
       - run: flutter pub get
+      - run: dart format --line-length 120 lib test && mkdir -p shots && cp -r lib shots/lib
       - name: Analyze
         run: mkdir -p shots; flutter analyze --no-fatal-infos --no-fatal-warnings > shots/analyze.txt 2>&1 || echo "exit $?" >> shots/analyze.txt
       - name: Shots

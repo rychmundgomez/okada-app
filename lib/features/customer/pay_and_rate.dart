@@ -20,15 +20,16 @@ class PayPage extends StatelessWidget {
     final fare = cedi(ride['fare_final'] ?? ride['fare_estimate']);
     final first = firstName(rider?['full_name'], fallback: 'your rider');
     final phone = rider?['phone'] as String?;
+    final short = MediaQuery.sizeOf(context).height < 720;
     return PinnedPage(
-      padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, short ? 14 : 40, 20, 20),
       actions: [
         if (phone != null)
           AppButton('Call $first', icon: 'phone', kind: ButtonKind.outline, onPressed: () => callPhone(phone)),
         AppButton('Rate your ride', kind: ButtonKind.text, onPressed: onRate),
       ],
       children: [
-        const Illustration('payment', height: 220),
+        Illustration('payment', height: short ? 140 : 220),
         const SizedBox(height: 26),
         Text('Pay $fare\nto $first', style: OkadaText.h2, textAlign: TextAlign.center),
         const SizedBox(height: 14),

@@ -3,7 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config.dart';
 import 'core/prefs.dart';
-import 'core/theme.dart';
+import 'core/ui.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/home/app_gate.dart';
 
@@ -28,6 +28,7 @@ class OkadaApp extends StatelessWidget {
       title: 'OKADA',
       debugShowCheckedModeBanner: false,
       theme: buildOkadaTheme(),
+      builder: okadaTextScale,
       home: StreamBuilder<AuthState>(
         stream: supabase.auth.onAuthStateChange,
         builder: (context, _) {

@@ -349,9 +349,13 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
                 AppIcon(docIcons[t]!, size: 22, color: OkadaColors.alert),
                 const SizedBox(width: 14),
                 Expanded(child: Text(docLabels[t]!, style: OkadaText.row)),
-                const SizedBox(width: 10),
-                const StatusBadge('Not accepted', tone: Tone.alert),
+                if (!largeText(context)) const StatusBadge('Not accepted', tone: Tone.alert),
               ]),
+              if (largeText(context))
+                const Padding(
+                  padding: EdgeInsets.only(left: 36, top: 6),
+                  child: StatusBadge('Not accepted', tone: Tone.alert),
+                ),
               Padding(
                 padding: const EdgeInsets.only(left: 36, top: 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -374,10 +378,11 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
 
   Widget _checking() {
     final sent = [for (final d in _docs.values) localTime(d['created_at'])].whereType<DateTime>().toList()..sort();
+    final short = MediaQuery.sizeOf(context).height < 720;
     final rejected = _rider?['status'] == 'rejected', suspended = _rider?['status'] == 'suspended';
     return PinnedPage(
       header: widget.embedded ? null : const TopBar(),
-      padding: EdgeInsets.fromLTRB(20, widget.embedded ? 36 : 4, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, widget.embedded ? (short ? 12 : 36) : 4, 20, 20),
       actions: [
         AppButton('See my result', kind: ButtonKind.outline, busy: _busy, onPressed: _seeResult),
         AppButton(
@@ -387,8 +392,8 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
         ),
       ],
       children: [
-        const Illustration('documents', height: 190),
-        const SizedBox(height: 28),
+        Illustration('documents', height: short ? 110 : 190),
+        SizedBox(height: short ? 16 : 28),
         Text(
           suspended
               ? 'Your rider account\nis suspended'

@@ -172,12 +172,21 @@ class _Welcome extends StatelessWidget {
       value: kDarkStatusBar,
       child: Scaffold(
         body: LayoutBuilder(builder: (context, box) {
-          final picture = box.maxHeight * (large ? 0.34 : 0.497);
+          final short = box.maxHeight < 720;
+          final top = MediaQuery.paddingOf(context).top;
+          final picture = large ? top + 76 : box.maxHeight * (short ? 0.38 : 0.497);
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(
               height: picture,
               child: Stack(fit: StackFit.expand, children: [
-                const ClipRect(child: Illustration('scene-tall', fit: BoxFit.cover)),
+                if (large)
+                  const ColoredBox(color: OkadaColors.leaf)
+                else if (short)
+                  const ClipRect(
+                    child: Illustration('scene-wide', fit: BoxFit.cover, alignment: Alignment.centerRight),
+                  )
+                else
+                  const ClipRect(child: Illustration('scene-tall', fit: BoxFit.cover)),
                 SafeArea(
                   bottom: false,
                   child: Align(
@@ -221,7 +230,9 @@ class _PhoneField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = archivo(20, weight: 600, height: 1.3, tabular: true);
-    return TextField(
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: TextField(
       controller: controller,
       autofocus: true,
       keyboardType: TextInputType.phone,
@@ -242,6 +253,7 @@ class _PhoneField extends StatelessWidget {
             const SizedBox(width: 14),
           ]),
         ),
+      ),
       ),
     );
   }

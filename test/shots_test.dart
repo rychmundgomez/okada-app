@@ -237,7 +237,7 @@ final shots = <Shot>[
   Shot('C07', () => SearchScreen(pickup: pick, recent: recents, fares: fares)),
   Shot('C07b', () => const PickOnMapScreen(start: LatLng(6.6, 0.47), forPickup: false)),
   Shot('C08', () => const AppGate(), data: () => customerDb(() => []), steps: tapText(['Ho Teaching Hospital'])),
-  Shot('C09', () => const AppGate(), data: () => customerDb(() => [ride('requested')]), offer: () => {...offer().first, 'expires_at': iso(DateTime.now().add(const Duration(seconds: 27)))}, steps: (t) => settle(t, 75)),
+  Shot('C09', () => const AppGate(), data: () => customerDb(() => [ride('requested')]), offer: () => {...offer().first, 'expires_at': iso(DateTime.now().add(const Duration(seconds: 27)))}, steps: (t) => settle(t, 125)),
   Shot('C10', () => const AppGate(), data: () => customerDb(() => [ride('no_rider_found')])),
   Shot('C10b', () => const AppGate(), data: () => customerDb(() => [ride('cancelled')])),
   Shot('C11', () => const AppGate(), data: () => customerDb(() => [ride('arriving')])),
@@ -284,6 +284,7 @@ final shots = <Shot>[
 
 void main() {
   final problems = <String>[];
+  debugDisableShadows = false;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -314,6 +315,7 @@ void main() {
       ..writeAsStringSync('unknown tables: $unknown\n${problems.join('\n')}');
   });
 
+  // ignore: prefer_const_declarations
   const sizes = [('design', Size(390, 844), 1.0), ('small', Size(360, 640), 1.0), ('large', Size(360, 640), 1.8)];
   final only = Platform.environment['ONLY'] ?? '';
 
@@ -330,6 +332,7 @@ void main() {
         addTearDown(t.view.reset);
         addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
         final key = GlobalKey();
+        debugDisableShadows = false;
         await t.runAsync(() async {
           await runZonedGuarded(() async {
             try {
@@ -337,7 +340,7 @@ void main() {
               rpcOffer = s.offer?.call();
               SharedPreferences.setMockInitialValues({'approval_seen_$me': s.approvalSeen});
               await Prefs.load();
-              await t.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildOkadaTheme(), home: s.build())));
+              await t.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildOkadaTheme(), builder: okadaTextScale, home: s.build())));
               await settle(t, 14);
               await s.steps?.call(t);
               await settle(t, 4);
@@ -355,6 +358,7 @@ void main() {
           }, (e, st) => problems.add('$label ${s.name}: async $e'));
         });
         FlutterError.onError = old;
+        debugDisableShadows = true;
         t.takeException();
       });
     }

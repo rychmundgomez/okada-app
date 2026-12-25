@@ -156,7 +156,7 @@ class _OkadaMapState extends State<OkadaMap> {
             : CameraUpdate.newLatLngBounds(boundsOf(widget.fit), 56);
         widget.lite ? await map.moveCamera(update) : await map.animateCamera(update);
       } catch (_) {
-        // The map is being closed, or has no size yet.
+        _fitted = ''; // closing, or no size yet: try again on the next update
       }
     });
   }
