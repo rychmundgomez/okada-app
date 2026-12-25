@@ -7,11 +7,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
 import '../../core/format.dart';
-import '../../core/widgets.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
+import '../../core/legacy_ui.dart';
 import 'rider_registration_screen.dart';
-import '../../core/route_line.dart';
 
 /// Rider: go online, receive offers, run the trip, confirm payment, rate.
 /// Location is only sent while this screen is open (foreground only).

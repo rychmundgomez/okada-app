@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/legacy_ui.dart';
 import 'rider_repository.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
 
 class RiderRegistrationScreen extends StatefulWidget {
   const RiderRegistrationScreen({super.key});

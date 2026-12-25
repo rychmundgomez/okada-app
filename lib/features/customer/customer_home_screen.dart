@@ -9,11 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
 import '../../core/format.dart';
-import '../../core/widgets.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
+import '../../core/legacy_ui.dart';
 import '../../core/map_style.dart';
-import '../../core/route_line.dart';
 
 /// Customer: pick a destination, request a ride, follow it live, pay, rate.
 class CustomerHomeScreen extends StatefulWidget {

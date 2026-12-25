@@ -3,9 +3,8 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
+import '../../core/legacy_ui.dart';
 import '../../core/format.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
 
 /// Past rides for the signed-in user, with a "Report a problem" action.
 /// [asRider] only changes the wording and which total is shown.

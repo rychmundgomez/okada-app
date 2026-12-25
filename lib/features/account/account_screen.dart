@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
 import '../../core/push_service.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
+import '../../core/legacy_ui.dart';
 import '../rider/rider_registration_screen.dart';
 
 /// Profile, rider account entry and sign out.

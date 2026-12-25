@@ -1,151 +1,208 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
 
-/// Organic palette: earth tones taken from Ghana's laterite roads.
-/// No pure white, no pure black, no cold greys.
+/// OKADA brand colours.
 class OkadaColors {
-  static const sand = Color(0xFFE8DCC7); // app background
-  static const card = Color(0xFFEBDFC9); // cards and inputs
-  static const oat = Color(0xFFD4B895); // soft containers, pills
-  static const line = Color(0xFFC9B898); // hairline borders
-  static const ink = Color(0xFF2E2A1F); // text
-  static const inkSoft = Color(0xFF5E5742); // secondary text
-  static const moss = Color(0xFF4A5527); // primary action, success
-  static const terracotta = Color(0xFFC66B3D); // route line, highlights
-  static const ochre = Color(0xFFC08E3A); // ratings, pending
-  static const clay = Color(0xFFB08B6E); // outlines, disabled
-  static const danger = Color(0xFFA23B1E); // errors, cancelled
+  static const forest = Color(0xFF07552F); // main buttons, routes, active tab
+  static const deepForest = Color(0xFF04331D); // dark areas, rider splash
+  static const leaf = Color(0xFFE6F0E9); // quiet green background, good status
+  static const white = Color(0xFFFFFFFF);
+  static const quiet = Color(0xFFF4F7F5); // grey panels
+  static const ink = Color(0xFF12211A); // text
+  static const muted = Color(0xFF55645B); // secondary text
+  static const line = Color(0xFFDCE4DE); // dividers
+  static const fieldBorder = Color(0xFF9FAFA5);
+  static const neutral = Color(0xFFEAEFEC); // neutral status
+  static const travelled = Color(0xFF8FBBA0); // finished part of a route, past bars
+  static const reflective = Color(0xFFD9EC4A); // rider side only, small touches
+  static const alert = Color(0xFFA8261B); // emergency and errors only
+  static const alertSoft = Color(0xFFFBE7E4);
+  static const waiting = Color(0xFF8A4B00); // needs attention
+  static const waitingSoft = Color(0xFFFFF0D2);
 }
 
+/// Archivo is one variable file, so weight and width are set as axes.
+/// Always use this instead of FontWeight: the file has no separate bold.
+TextStyle archivo(
+  double size, {
+  double weight = 400,
+  double width = 100,
+  Color? color = OkadaColors.ink,
+  double height = 1.4,
+  double spacing = 0, // set, so text never picks up Material's default
+  bool tabular = false,
+}) =>
+    TextStyle(
+      fontFamily: 'Archivo',
+      fontSize: size,
+      height: height,
+      letterSpacing: spacing,
+      color: color,
+      fontWeight: FontWeight.w400,
+      fontVariations: [FontVariation('wght', weight), FontVariation('wdth', width)],
+      fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
+    );
+
+/// Text styles used on the screens.
+class OkadaText {
+  static final fareBig = archivo(52, weight: 800, width: 114, height: 1.1, spacing: -0.5, tabular: true);
+  static final fare = archivo(42, weight: 800, width: 114, height: 1.1, spacing: -0.4, tabular: true);
+  static final h1 = archivo(30, weight: 750, width: 112, height: 1.12, spacing: -0.4);
+  static final h2 = archivo(28, weight: 750, width: 112, height: 1.12, spacing: -0.4);
+  static final h3 = archivo(26, weight: 750, width: 112, height: 1.15, spacing: -0.35);
+  static final bar = archivo(20, weight: 650, width: 105, height: 1.2);
+  static final section = archivo(18, weight: 650, height: 1.3);
+  static final row = archivo(16, weight: 600, height: 1.3);
+  static final body = archivo(16);
+  static final bodyMuted = archivo(16, color: OkadaColors.muted, height: 1.45);
+  static final small = archivo(14, color: OkadaColors.muted, height: 1.4);
+  static final label = archivo(15, weight: 600, height: 1.3);
+  static final group = archivo(15, weight: 600, color: OkadaColors.muted, height: 1.3);
+  static final money = archivo(16, weight: 650, height: 1.3, tabular: true);
+  static final button = archivo(17, weight: 650, height: 1.2, color: null);
+}
+
+const kButtonRadius = 10.0;
+const kSheetRadius = 18.0;
+
+/// Status-bar icons for dark (green) and light screens.
+const kLightStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+);
+const kDarkStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+);
+
 OutlineInputBorder _outline(Color color, [double width = 1]) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(kButtonRadius),
       borderSide: BorderSide(color: color, width: width),
     );
 
 ThemeData buildOkadaTheme() {
   const scheme = ColorScheme(
     brightness: Brightness.light,
-    primary: OkadaColors.moss,
-    onPrimary: OkadaColors.sand,
-    primaryContainer: OkadaColors.oat,
-    onPrimaryContainer: OkadaColors.ink,
-    secondary: OkadaColors.terracotta,
-    onSecondary: OkadaColors.ink,
-    error: OkadaColors.danger,
-    onError: OkadaColors.sand,
-    surface: OkadaColors.sand,
+    primary: OkadaColors.forest,
+    onPrimary: OkadaColors.white,
+    primaryContainer: OkadaColors.leaf,
+    onPrimaryContainer: OkadaColors.forest,
+    secondary: OkadaColors.deepForest,
+    onSecondary: OkadaColors.white,
+    error: OkadaColors.alert,
+    onError: OkadaColors.white,
+    errorContainer: OkadaColors.alertSoft,
+    onErrorContainer: OkadaColors.alert,
+    surface: OkadaColors.white,
     onSurface: OkadaColors.ink,
-    onSurfaceVariant: OkadaColors.inkSoft,
-    outline: OkadaColors.clay,
+    onSurfaceVariant: OkadaColors.muted,
+    outline: OkadaColors.fieldBorder,
     outlineVariant: OkadaColors.line,
-    surfaceContainerHighest: OkadaColors.oat,
+    surfaceContainerHighest: OkadaColors.quiet,
   );
 
-  final base = GoogleFonts.epilogueTextTheme(ThemeData(brightness: Brightness.light).textTheme)
-      .apply(bodyColor: OkadaColors.ink, displayColor: OkadaColors.ink);
-
-  TextStyle serif(TextStyle? s, {FontWeight weight = FontWeight.w600}) =>
-      GoogleFonts.fraunces(textStyle: s, fontWeight: weight, color: OkadaColors.ink);
-
-  final textTheme = base.copyWith(
-    displaySmall: serif(base.displaySmall, weight: FontWeight.w700),
-    headlineMedium: serif(base.headlineMedium),
-    headlineSmall: serif(base.headlineSmall),
-    titleLarge: serif(base.titleLarge),
-    titleMedium: base.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-    titleSmall: base.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+  final text = TextTheme(
+    displayLarge: OkadaText.fareBig,
+    displayMedium: OkadaText.fareBig,
+    displaySmall: OkadaText.fare,
+    headlineLarge: OkadaText.h1,
+    headlineMedium: OkadaText.h2,
+    headlineSmall: OkadaText.h3,
+    titleLarge: OkadaText.bar,
+    titleMedium: OkadaText.section,
+    titleSmall: OkadaText.row,
+    bodyLarge: OkadaText.body,
+    bodyMedium: OkadaText.body,
+    bodySmall: OkadaText.small,
+    labelLarge: OkadaText.label,
+    labelMedium: archivo(14, weight: 600),
+    labelSmall: archivo(13, weight: 600),
   );
 
-  const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w700);
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(kButtonRadius));
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: OkadaColors.sand,
-    textTheme: textTheme,
+    fontFamily: 'Archivo',
+    scaffoldBackgroundColor: OkadaColors.white,
+    textTheme: text,
+    splashFactory: InkRipple.splashFactory,
     appBarTheme: AppBarTheme(
-      backgroundColor: OkadaColors.sand,
+      backgroundColor: OkadaColors.white,
       foregroundColor: OkadaColors.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: serif(null).copyWith(fontSize: 22),
-    ),
-    cardTheme: CardThemeData(
-      color: OkadaColors.card,
-      elevation: 0,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: OkadaColors.line),
-      ),
+      titleTextStyle: OkadaText.bar,
+      systemOverlayStyle: kDarkStatusBar,
     ),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: OkadaColors.card,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      border: _outline(OkadaColors.line),
-      enabledBorder: _outline(OkadaColors.clay),
-      focusedBorder: _outline(OkadaColors.moss, 2),
-      errorBorder: _outline(OkadaColors.danger),
-      focusedErrorBorder: _outline(OkadaColors.danger, 2),
-      labelStyle: const TextStyle(color: OkadaColors.inkSoft),
-      hintStyle: const TextStyle(color: OkadaColors.clay),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      border: _outline(OkadaColors.fieldBorder),
+      enabledBorder: _outline(OkadaColors.fieldBorder),
+      focusedBorder: _outline(OkadaColors.forest, 2),
+      errorBorder: _outline(OkadaColors.alert),
+      focusedErrorBorder: _outline(OkadaColors.alert, 2),
+      labelStyle: OkadaText.body.copyWith(color: OkadaColors.muted),
+      hintStyle: archivo(17, color: OkadaColors.muted),
+      errorStyle: archivo(14, color: OkadaColors.alert),
+      errorMaxLines: 3,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: OkadaColors.moss,
-        foregroundColor: OkadaColors.sand,
-        disabledBackgroundColor: OkadaColors.oat,
-        disabledForegroundColor: OkadaColors.clay,
+        backgroundColor: OkadaColors.forest,
+        foregroundColor: OkadaColors.white,
+        disabledBackgroundColor: OkadaColors.neutral,
+        disabledForegroundColor: OkadaColors.muted,
         minimumSize: const Size(64, 54),
-        shape: const StadiumBorder(),
-        textStyle: buttonText,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        shape: shape,
+        textStyle: OkadaText.button,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: OkadaColors.ink,
+        foregroundColor: OkadaColors.forest,
         minimumSize: const Size(64, 54),
-        shape: const StadiumBorder(),
-        side: const BorderSide(color: OkadaColors.clay, width: 1.5),
-        textStyle: buttonText,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        shape: shape,
+        side: const BorderSide(color: OkadaColors.forest, width: 1.5),
+        textStyle: OkadaText.button,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: OkadaColors.moss,
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        foregroundColor: OkadaColors.forest,
+        minimumSize: const Size(48, 48),
+        shape: shape,
+        textStyle: OkadaText.button,
       ),
     ),
-    dividerTheme: const DividerThemeData(color: OkadaColors.line, space: 1),
+    dividerTheme: const DividerThemeData(color: OkadaColors.line, space: 1, thickness: 1),
+    dialogTheme: DialogThemeData(
+      backgroundColor: OkadaColors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kSheetRadius)),
+      titleTextStyle: OkadaText.bar,
+      contentTextStyle: OkadaText.bodyMuted,
+    ),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: OkadaColors.card,
-      showDragHandle: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      backgroundColor: OkadaColors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(kSheetRadius))),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: OkadaColors.ink,
-      contentTextStyle: const TextStyle(color: OkadaColors.sand),
+      contentTextStyle: archivo(15, color: OkadaColors.white),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: shape,
     ),
-    listTileTheme: const ListTileThemeData(iconColor: OkadaColors.ink),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: OkadaColors.card,
-      indicatorColor: OkadaColors.oat,
-      elevation: 0,
-      height: 68,
-      surfaceTintColor: Colors.transparent,
-      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-            fontSize: 12,
-            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
-            color: s.contains(WidgetState.selected) ? OkadaColors.ink : OkadaColors.inkSoft,
-          )),
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
-            size: 24,
-            color: s.contains(WidgetState.selected) ? OkadaColors.moss : OkadaColors.inkSoft,
-          )),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: OkadaColors.forest,
+      linearTrackColor: OkadaColors.line,
     ),
   );
 }

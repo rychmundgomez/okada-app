@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config.dart';
-import '../../core/theme.dart';
-import '../../core/ui.dart';
+import '../../core/legacy_ui.dart';
 import '../rider/rider_repository.dart';
 
 /// Admin: list riders waiting for approval.

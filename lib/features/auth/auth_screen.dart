@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/legacy_ui.dart';
 import '../../core/config.dart';
-import '../../core/theme.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
