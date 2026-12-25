@@ -7,6 +7,7 @@ import '../admin/rider_approvals_screen.dart';
 import '../customer/customer_home_screen.dart';
 import '../customer/payment_screen.dart';
 import '../history/ride_history_screen.dart';
+import '../rider/earnings_screen.dart';
 import '../rider/rider_home_screen.dart';
 
 /// App shell: bottom tabs for the person's role.
@@ -73,10 +74,11 @@ class _HomeScreenState extends State<HomeScreen> {
         account,
       ],
       'rider' => [
-        _Tab('Ride', 'map', (k) => RiderHomeScreen(key: k)),
-        _Tab('Trips', 'clock-3', (k) => RideHistoryScreen(key: k, asRider: true)),
-        account,
-      ],
+          _Tab('Ride', 'map', (k) => RiderHomeScreen(key: k, profile: widget.profile, onFullScreen: _setFullScreen)),
+          _Tab('Earnings', 'banknote', (k) => EarningsScreen(key: k)),
+          _Tab('Trips', 'clock-3', (k) => RideHistoryScreen(key: k, asRider: true)),
+          account,
+        ],
       _ => [
           _Tab('Ride', 'map', (k) => CustomerHomeScreen(key: k, onFullScreen: _setFullScreen)),
           _Tab('Trips', 'clock-3', (k) => RideHistoryScreen(key: k, asRider: false)),

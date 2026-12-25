@@ -8,18 +8,25 @@ const requiredDocTypes = ['national_id', 'drivers_license', 'vehicle_registratio
 const optionalDocTypes = ['photo'];
 
 const docLabels = {
-  'national_id': 'National ID (Ghana Card)',
-  'drivers_license': "Driver's license",
-  'vehicle_registration': 'Vehicle registration',
-  'insurance': 'Insurance',
-  'photo': 'Your photo',
+  'national_id': 'Ghana Card',
+  'drivers_license': "Rider's licence",
+  'vehicle_registration': 'DVLA registration',
+  'insurance': 'Insurance certificate',
+  'photo': 'Photo of you, no helmet',
+};
+
+const docIcons = {
+  'national_id': 'id-card',
+  'drivers_license': 'badge-check',
+  'vehicle_registration': 'motorbike',
+  'insurance': 'umbrella',
+  'photo': 'camera',
 };
 
 class RiderRepository {
   String get _uid => supabase.auth.currentUser!.id;
 
-  Future<Map<String, dynamic>?> myRider() =>
-      supabase.from('riders').select().eq('id', _uid).maybeSingle();
+  Future<Map<String, dynamic>?> myRider() => supabase.from('riders').select().eq('id', _uid).maybeSingle();
 
   Future<void> register({
     required String make,
@@ -46,11 +53,8 @@ class RiderRepository {
 
   /// Latest document per type, keyed by type.
   Future<Map<String, Map<String, dynamic>>> myLatestDocuments() async {
-    final rows = await supabase
-        .from('rider_documents')
-        .select()
-        .eq('rider_id', _uid)
-        .order('created_at', ascending: false);
+    final rows =
+        await supabase.from('rider_documents').select().eq('rider_id', _uid).order('created_at', ascending: false);
     final latest = <String, Map<String, dynamic>>{};
     for (final row in rows) {
       latest.putIfAbsent(row['type'] as String, () => row);
