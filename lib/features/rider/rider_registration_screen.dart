@@ -1,12 +1,30 @@
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
-import 'rider_repository.dart';
-import '../../core/theme.dart';
+import '../../core/config.dart';
+import '../../core/format.dart';
+import '../../core/route_line.dart';
 import '../../core/ui.dart';
+import 'capture_screen.dart';
+import 'rider_repository.dart';
 
+enum RegistrationPage { start, documents, motorbike }
+
+enum _View { intro, details, documents, checking }
+
+/// Everything between "I want to ride" and "You are approved".
 class RiderRegistrationScreen extends StatefulWidget {
-  const RiderRegistrationScreen({super.key});
+  const RiderRegistrationScreen({
+    super.key,
+    this.open = RegistrationPage.start,
+    this.embedded = false,
+    this.onCheckResult,
+  });
+
+  final RegistrationPage open;
+
+  /// Shown as the rider's Ride tab while the account waits for approval.
+  final bool embedded;
+  final Future<void> Function()? onCheckResult;
 
   @override
   State<RiderRegistrationScreen> createState() => _RiderRegistrationScreenState();
@@ -14,63 +32,93 @@ class RiderRegistrationScreen extends StatefulWidget {
 
 class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
   final _repo = RiderRepository();
-  final _picker = ImagePicker();
+  final _name = TextEditingController();
   final _make = TextEditingController();
   final _color = TextEditingController();
   final _plate = TextEditingController();
 
   bool _loading = true;
+  bool _failed = false;
   bool _busy = false;
-  String? _uploadingType;
   String? _error;
+  String _savedName = '';
   Map<String, dynamic>? _rider;
   Map<String, Map<String, dynamic>> _docs = {};
+  _View _view = _View.intro;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(first: true);
   }
 
   @override
   void dispose() {
+    _name.dispose();
     _make.dispose();
     _color.dispose();
     _plate.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool first = false}) async {
+    if (first) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
       final rider = await _repo.myRider();
       final docs = rider == null ? <String, Map<String, dynamic>>{} : await _repo.myLatestDocuments();
+      final profile = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', supabase.auth.currentUser!.id)
+          .maybeSingle();
       if (!mounted) return;
       setState(() {
         _rider = rider;
         _docs = docs;
         _loading = false;
-        _error = null;
-        if (rider != null) {
-          _make.text = rider['vehicle_make'] ?? '';
-          _color.text = rider['vehicle_color'] ?? '';
-          _plate.text = rider['plate_number'] ?? '';
+        if (first) {
+          _savedName = personName(profile?['full_name']);
+          _name.text = _savedName;
+          _make.text = '${rider?['vehicle_make'] ?? ''}';
+          _color.text = '${rider?['vehicle_color'] ?? ''}';
+          _plate.text = '${rider?['plate_number'] ?? ''}';
+          _view = switch (widget.open) {
+            RegistrationPage.motorbike => _View.details,
+            RegistrationPage.documents => _View.documents,
+            RegistrationPage.start => rider == null
+                ? _View.intro
+                : _missing.isEmpty && !_hasRejected
+                    ? _View.checking
+                    : _View.documents,
+          };
         }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Could not load your rider account. Check your network.';
+        if (first) _failed = true;
       });
     }
   }
 
-  bool get _vehicleValid =>
-      _make.text.trim().isNotEmpty && _color.text.trim().isNotEmpty && _plate.text.trim().length >= 4;
+  String? _status(String type) => _docs[type]?['status'] as String?;
+  List<String> get _missing => [for (final t in requiredDocTypes) if (_status(t) == null) t];
+  List<String> get _rejected =>
+      [for (final t in [...requiredDocTypes, ...optionalDocTypes]) if (_status(t) == 'rejected') t];
+  bool get _hasRejected => _rejected.isNotEmpty;
+  bool get _approved => _rider?['status'] == 'approved';
 
-  Future<void> _saveVehicle() async {
-    if (!_vehicleValid) {
-      setState(() => _error = 'Fill in make, color and a valid plate number.');
+  Future<void> _saveDetails() async {
+    final name = _name.text.trim(), make = _make.text.trim(), color = _color.text.trim();
+    final plate = _plate.text.trim().toUpperCase();
+    if (name.length < 2 || make.isEmpty || color.isEmpty || plate.length < 4) {
+      setState(() => _error = 'Fill in every box, with the full plate number.');
       return;
     }
     setState(() {
@@ -78,221 +126,308 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
       _error = null;
     });
     try {
+      if (name != _savedName) {
+        await supabase.from('profiles').update({'full_name': name}).eq('id', supabase.auth.currentUser!.id);
+        _savedName = name;
+      }
       if (_rider == null) {
-        await _repo.register(make: _make.text.trim(), color: _color.text.trim(), plate: _plate.text.trim().toUpperCase());
+        await _repo.register(make: make, color: color, plate: plate);
       } else {
-        await _repo.updateVehicle(make: _make.text.trim(), color: _color.text.trim(), plate: _plate.text.trim().toUpperCase());
+        await _repo.updateVehicle(make: make, color: color, plate: plate);
+      }
+      if (widget.open == RegistrationPage.motorbike) {
+        if (mounted) Navigator.of(context).pop();
+        return;
       }
       await _load();
+      _view = _View.documents;
     } catch (_) {
       _error = 'Could not save. Try again.';
     }
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _upload(String type) async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Wrap(children: [
-          ListTile(
-            leading: const Icon(Icons.photo_camera),
-            title: const Text('Take a photo'),
-            onTap: () => Navigator.pop(context, ImageSource.camera),
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_library),
-            title: const Text('Choose from gallery'),
-            onTap: () => Navigator.pop(context, ImageSource.gallery),
-          ),
-        ]),
-      ),
-    );
-    if (source == null) return;
+  Future<void> _capture(String type) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => CaptureScreen(type: type)));
+    if (saved != true || !mounted) return;
+    await _load();
+    if (!mounted) return;
+    showMessage(context, '${docLabels[type]} added.');
+  }
 
-    final file = await _picker.pickImage(source: source, maxWidth: 1600, imageQuality: 80);
-    if (file == null) return;
-
+  Future<void> _seeResult() async {
+    setState(() => _busy = true);
+    await _load();
+    await widget.onCheckResult?.call();
+    if (!mounted) return;
     setState(() {
-      _uploadingType = type;
-      _error = null;
+      _busy = false;
+      if (_hasRejected || _missing.isNotEmpty) _view = _View.documents;
     });
-    try {
-      await _repo.uploadDocument(type, file);
-      await _load();
-    } catch (_) {
-      _error = 'Upload failed. Check your network and try again.';
+    if (_approved) {
+      if (!widget.embedded) Navigator.of(context).pop();
+    } else if (!_hasRejected && _rider?['status'] == 'pending') {
+      showMessage(context, 'We are still checking. Please come back later.');
     }
-    if (mounted) setState(() => _uploadingType = null);
+  }
+
+  Widget? _bar(String title, {VoidCallback? onBack}) {
+    if (!widget.embedded || onBack != null) return TopBar(title: title, onBack: onBack);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Text(title, style: OkadaText.bar),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Rider account')),
-      body: _loading
-          ? const SingleChildScrollView(child: SkeletonList(rows: 6))
-          : ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                if (_rider != null) _StatusBanner(status: _rider!['status'] as String),
-                Text('Vehicle', style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _make,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Motorbike make and model', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _color,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Color', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _plate,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Plate number', border: OutlineInputBorder()),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _busy ? null : _saveVehicle,
-                  child: Text(_rider == null ? 'Register as a rider' : 'Save vehicle details'),
-                ),
-                if (_rider != null) ...[
-                  const SizedBox(height: 32),
-                  Text('Documents', style: Theme.of(context).textTheme.headlineSmall),
-                  const SizedBox(height: 4),
-                  Text('Upload clear photos. All required documents must be verified before you can go online.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: OkadaColors.inkSoft)),
-                  const SizedBox(height: 14),
-                  _UploadProgress(
-                    done: requiredDocTypes.where((t) => _docs[t] != null).length,
-                    total: requiredDocTypes.length,
-                  ),
-                  const SizedBox(height: 12),
-                  for (final type in [...requiredDocTypes, ...optionalDocTypes])
-                    _DocTile(
-                      label: docLabels[type]!,
-                      required: requiredDocTypes.contains(type),
-                      doc: _docs[type],
-                      uploading: _uploadingType == type,
-                      onUpload: _uploadingType == null ? () => _upload(type) : null,
-                    ),
-                ],
-              ],
+    if (_loading) {
+      return PinnedPage(header: _bar('Register'), children: const [Skeleton(width: 220, height: 26), SkeletonList()]);
+    }
+    if (_failed) {
+      return PinnedPage(
+        header: _bar('Register'),
+        children: [EmptyState.error('Could not load your rider account', () => _load(first: true))],
+      );
+    }
+    return switch (_view) {
+      _View.intro => _intro(),
+      _View.details => _details(),
+      _View.documents => _hasRejected ? _fix() : _documents(),
+      _View.checking => _checking(),
+    };
+  }
+
+  Widget _intro() {
+    const needs = [
+      ('calendar-check', 'You are 21 or older', null),
+      ('id-card', 'Ghana Card', null),
+      ('badge-check', "Commercial rider's licence", 'From DVLA, renewed every two years'),
+      ('users-round', "Membership of a riders' union", null),
+      ('motorbike', 'DVLA registration', 'For commercial use, in good condition'),
+      ('file-check-2', 'Insurance certificate', null),
+      ('hard-hat', 'Two helmets and a reflective vest', 'One helmet is for your passenger'),
+    ];
+    return PinnedPage(
+      header: const TopBar(),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      actions: [AppButton('Start registration', onPressed: () => setState(() => _view = _View.details))],
+      children: [
+        Text('What you need to\nride with OKADA', style: OkadaText.h2),
+        const SizedBox(height: 12),
+        for (var i = 0; i < needs.length; i++)
+          ListRow(icon: needs[i].$1, title: needs[i].$2, subtitle: needs[i].$3, divider: i < needs.length - 1),
+      ],
+    );
+  }
+
+  Widget _details() {
+    final editing = widget.open == RegistrationPage.motorbike;
+    Widget field(String label, TextEditingController c, {String? hint, String? help, bool caps = false}) => Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: LabeledField(
+            label: label,
+            help: help,
+            child: TextField(
+              controller: c,
+              style: archivo(17, weight: 500),
+              textCapitalization: caps ? TextCapitalization.characters : TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(hintText: hint),
             ),
-    );
-  }
-}
-
-class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.status});
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (text, color, icon) = switch (status) {
-      'approved' => ('Approved. You can ride with OKADA.', OkadaColors.moss, Icons.check_circle_outline),
-      'rejected' => ('Rejected. Contact support or fix your documents.', OkadaColors.danger, Icons.cancel_outlined),
-      'suspended' => ('Suspended. Contact support.', OkadaColors.danger, Icons.block),
-      _ => ('Pending review. Upload all documents and wait for approval.', OkadaColors.ochre, Icons.hourglass_top),
-    };
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color),
+          ),
+        );
+    return PinnedPage(
+      header: TopBar(
+        title: editing ? 'Motorbike' : 'Register',
+        onBack: editing || _rider != null && !widget.embedded
+            ? null
+            : () => setState(() => _view = _rider == null ? _View.intro : _View.documents),
       ),
-      child: Row(children: [
-        Icon(icon, color: color),
-        const SizedBox(width: 12),
-        Expanded(child: Text(text)),
-      ]),
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+      actions: [AppButton(editing ? 'Save' : 'Continue', busy: _busy, onPressed: _saveDetails)],
+      children: [
+        if (!editing) ...[
+          const StepBar(step: 1, total: 3),
+          const SizedBox(height: 16),
+          field('Full name, as on your Ghana Card', _name),
+        ],
+        field('Motorbike make and model', _make, hint: 'Honda CG 125'),
+        field('Colour', _color, hint: 'Green'),
+        field('Plate number', _plate, hint: 'M-26-VR 0000', caps: true, help: 'As on your DVLA registration.'),
+        ErrorLine(_error, top: 0),
+      ],
     );
   }
-}
 
-class _DocTile extends StatelessWidget {
-  const _DocTile({
-    required this.label,
-    required this.required,
-    required this.doc,
-    required this.uploading,
-    required this.onUpload,
-  });
-
-  final String label;
-  final bool required;
-  final Map<String, dynamic>? doc;
-  final bool uploading;
-  final VoidCallback? onUpload;
-
-  @override
-  Widget build(BuildContext context) {
-    final status = doc?['status'] as String?;
-    final (statusText, color) = switch (status) {
-      'verified' => ('Verified', OkadaColors.moss),
-      'rejected' => ('Rejected: upload again', OkadaColors.danger),
-      'pending' => ('Uploaded, waiting for review', OkadaColors.ochre),
-      _ => (required ? 'Required' : 'Optional', OkadaColors.clay),
-    };
-    final note = doc?['notes'] as String?;
-    return Card(
-      child: ListTile(
-        leading: Icon(
-          switch (status) {
-            'verified' => Icons.check_circle,
-            'rejected' => Icons.cancel_outlined,
-            'pending' => Icons.schedule,
-            _ => Icons.upload_file_outlined,
-          },
-          color: color,
-        ),
-        title: Text(label),
-        subtitle: Text(
-          note != null && note.isNotEmpty && status == 'rejected' ? '$statusText\n$note' : statusText,
-          style: TextStyle(color: color),
-        ),
-        isThreeLine: note != null && note.isNotEmpty && status == 'rejected',
-        trailing: uploading
-            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : TextButton(
-                onPressed: onUpload,
-                child: Text(doc == null ? 'Upload' : 'Replace'),
+  Widget _documents() {
+    final all = [...requiredDocTypes, ...optionalDocTypes];
+    final added = all.where((t) => _status(t) != null).length;
+    final next = _missing.isNotEmpty ? _missing.first : null;
+    final registering = !_approved;
+    return PinnedPage(
+      header: _bar(registering ? 'Register' : 'Documents'),
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+      actions: [
+        if (next != null) ...[
+          Text('$added of ${all.length} added. We save as you go.', style: OkadaText.small),
+          AppButton(
+            'Add ${docLabels[next]!.startsWith(RegExp('Ghana|DVLA')) ? docLabels[next] : docLabels[next]!.toLowerCase()}',
+            onPressed: () => _capture(next),
+          ),
+        ] else if (registering)
+          AppButton('Continue', onPressed: () => setState(() => _view = _View.checking)),
+      ],
+      children: [
+        if (registering) ...[const StepBar(step: 2, total: 3), const SizedBox(height: 14)],
+        Text(registering ? 'Add your documents' : 'Your documents', style: OkadaText.h3),
+        const SizedBox(height: 6),
+        if (_rider?['status'] == 'suspended' || _rider?['status'] == 'rejected')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ErrorLine(
+              _rider!['status'] == 'suspended'
+                  ? 'Your rider account is suspended. You cannot go online.'
+                  : 'Your registration was not accepted. Add new photos so we can check again.',
+              top: 6,
+            ),
+          ),
+        for (final t in all) _docRow(t, all.last != t),
+        if (registering && _rider != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: AppButton(
+                'Change my details',
+                kind: ButtonKind.text,
+                onPressed: () => setState(() => _view = _View.details),
               ),
-      ),
+            ),
+          ),
+      ],
     );
   }
-}
 
-/// "2 of 4 uploaded": counts what is already done so the bar never starts empty-looking.
-class _UploadProgress extends StatelessWidget {
-  const _UploadProgress({required this.done, required this.total});
-  final int done;
-  final int total;
+  Widget _docRow(String type, bool divider) {
+    final status = _status(type);
+    final sub = switch (status) {
+      null => optionalDocTypes.contains(type) ? 'Not added, you can skip it' : 'Not added',
+      _ when type == 'vehicle_registration' => '${_rider?['plate_number'] ?? ''}',
+      _ => 'Added ${whenLabel(_docs[type]?['created_at']).replaceFirst('Today', 'today')}',
+    };
+    return ListRow(
+      icon: docIcons[type],
+      title: docLabels[type]!,
+      subtitle: sub,
+      divider: divider,
+      onTap: status == 'verified' ? null : () => _capture(type),
+      trailing: switch (status) {
+        'verified' => const StatusBadge('Accepted'),
+        'pending' => StatusBadge(_approved ? 'Checking' : 'Added', tone: _approved ? Tone.waiting : Tone.good),
+        'rejected' => const StatusBadge('Not accepted', tone: Tone.alert),
+        _ => Text('Add', style: archivo(16, weight: 650, color: OkadaColors.forest)),
+      },
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('$done of $total required uploaded', style: Theme.of(context).textTheme.titleSmall),
-      const SizedBox(height: 8),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: LinearProgressIndicator(
-          value: total == 0 ? 0 : done / total,
-          minHeight: 8,
-          color: OkadaColors.terracotta,
-          backgroundColor: OkadaColors.oat,
+  Widget _fix() {
+    final bad = _rejected;
+    final rest = [for (final t in [...requiredDocTypes, ...optionalDocTypes]) if (!bad.contains(t)) t];
+    return PinnedPage(
+      header: _bar('Documents'),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        Text(
+          bad.length == 1 ? 'One document\nneeds a new photo' : '${bad.length} documents\nneed a new photo',
+          style: OkadaText.h3,
         ),
-      ),
-    ]);
+        const SizedBox(height: 14),
+        const Divider(),
+        for (final t in bad)
+          Container(
+            padding: const EdgeInsets.only(top: 14, bottom: 16),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: OkadaColors.line))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                AppIcon(docIcons[t]!, size: 22, color: OkadaColors.alert),
+                const SizedBox(width: 14),
+                Expanded(child: Text(docLabels[t]!, style: OkadaText.row)),
+                const SizedBox(width: 10),
+                const StatusBadge('Not accepted', tone: Tone.alert),
+              ]),
+              Padding(
+                padding: const EdgeInsets.only(left: 36, top: 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(
+                    '${_docs[t]?['notes'] ?? ''}'.trim().isEmpty
+                        ? 'We could not accept this photo. Take the photo in daylight, without a shadow on the page.'
+                        : '${_docs[t]!['notes']}',
+                    style: archivo(15.5, height: 1.45),
+                  ),
+                  const SizedBox(height: 14),
+                  AppButton('Take new photo', onPressed: () => _capture(t)),
+                ]),
+              ),
+            ]),
+          ),
+        for (final t in rest) _docRow(t, t != rest.last),
+      ],
+    );
+  }
+
+  Widget _checking() {
+    final sent = [for (final d in _docs.values) localTime(d['created_at'])].whereType<DateTime>().toList()..sort();
+    final rejected = _rider?['status'] == 'rejected', suspended = _rider?['status'] == 'suspended';
+    return PinnedPage(
+      header: widget.embedded ? null : const TopBar(),
+      padding: EdgeInsets.fromLTRB(20, widget.embedded ? 36 : 4, 20, 20),
+      actions: [
+        AppButton('See my result', kind: ButtonKind.outline, busy: _busy, onPressed: _seeResult),
+        AppButton(
+          'See my documents',
+          kind: ButtonKind.text,
+          onPressed: _busy ? null : () => setState(() => _view = _View.documents),
+        ),
+      ],
+      children: [
+        const Illustration('documents', height: 178),
+        const SizedBox(height: 28),
+        Text(
+          suspended
+              ? 'Your rider account\nis suspended'
+              : rejected
+                  ? 'We did not accept\nyour registration'
+                  : 'We are checking\nyour documents',
+          style: OkadaText.h2,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          suspended
+              ? 'You cannot go online now.'
+              : rejected
+                  ? 'Open your documents and add new photos. Then we check again.'
+                  : '${sent.isEmpty ? '' : 'Sent ${whenLabel(sent.last.toIso8601String()).replaceFirst('Today,', 'today at').replaceFirst(',', ' at')}. '}'
+                      'We reply within two working days in this app.',
+          style: OkadaText.bodyMuted,
+        ),
+        if (!suspended && !rejected) ...[
+          const SizedBox(height: 18),
+          const Divider(),
+          const ListRow(icon: 'circle-check', title: 'Documents received', trailing: StatusBadge('Done')),
+          const ListRow(
+            icon: 'search-check',
+            title: 'OKADA team checks each one',
+            trailing: StatusBadge('Now', tone: Tone.waiting),
+          ),
+          const ListRow(
+            icon: 'hard-hat',
+            title: 'Bring your motorbike and helmets',
+            subtitle: 'We tell you when and where',
+            divider: false,
+          ),
+        ],
+      ],
+    );
   }
 }

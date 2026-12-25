@@ -1,18 +1,17 @@
-/// Google Maps style in the app's earth palette: sand land, moss parks,
-/// terracotta highways, muted water. Points of interest and transit are
-/// hidden so pickup and drop-off pins stand out.
+/// Google Maps in the OKADA colours. Shops and transit are hidden so the
+/// pickup, drop-off and rider stand out.
 const kOkadaMapStyle = '''
 [
-  {"elementType":"geometry","stylers":[{"color":"#E8DCC7"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#4A4332"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#E8DCC7"}]},
-  {"featureType":"poi","stylers":[{"visibility":"off"}]},
+  {"elementType":"geometry","stylers":[{"color":"#E8EEE9"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#3B4A41"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#FFFFFF"}]},
+  {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+  {"featureType":"poi.business","stylers":[{"visibility":"off"}]},
   {"featureType":"transit","stylers":[{"visibility":"off"}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#C5C9A2"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#F4ECDD"}]},
-  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#E3C49A"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#C66B3D"}]},
-  {"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#2E2A1F"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#9FB3A6"}]}
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#CFE3D4"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#FFFFFF"}]},
+  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#FBEFC4"}]},
+  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#E3CF8E"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#BBD6E6"}]}
 ]
 ''';

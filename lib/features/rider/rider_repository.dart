@@ -8,11 +8,19 @@ const requiredDocTypes = ['national_id', 'drivers_license', 'vehicle_registratio
 const optionalDocTypes = ['photo'];
 
 const docLabels = {
-  'national_id': 'National ID (Ghana Card)',
-  'drivers_license': "Driver's license",
-  'vehicle_registration': 'Vehicle registration',
-  'insurance': 'Insurance',
-  'photo': 'Your photo',
+  'national_id': 'Ghana Card',
+  'drivers_license': "Rider's licence",
+  'vehicle_registration': 'DVLA registration',
+  'insurance': 'Insurance certificate',
+  'photo': 'Photo of you, no helmet',
+};
+
+const docIcons = {
+  'national_id': 'id-card',
+  'drivers_license': 'badge-check',
+  'vehicle_registration': 'motorbike',
+  'insurance': 'umbrella',
+  'photo': 'camera',
 };
 
 class RiderRepository {

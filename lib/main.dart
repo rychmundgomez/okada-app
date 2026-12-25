@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config.dart';
+import 'core/prefs.dart';
+import 'core/theme.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/home/app_gate.dart';
-import 'core/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +15,7 @@ Future<void> main() async {
     url: Config.supabaseUrl,
     anonKey: Config.supabaseAnonKey,
   );
+  await Prefs.load();
   runApp(const OkadaApp());
 }
 

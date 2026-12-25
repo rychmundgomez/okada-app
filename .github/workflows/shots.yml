@@ -1,0 +1,25 @@
+name: Design check
+on:
+  push:
+    branches: [design-check]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.47.7", cache: true }
+      - run: flutter pub get
+      - name: Analyze
+        run: mkdir -p shots; flutter analyze --no-fatal-infos --no-fatal-warnings > shots/analyze.txt 2>&1; echo "exit $?" >> shots/analyze.txt
+      - name: Shots
+        run: timeout 900 flutter test test/shots_test.dart > shots/test.txt 2>&1 || true
+      - name: Publish
+        run: |
+          rm -rf /tmp/o && mkdir /tmp/o && cp -r shots /tmp/o/ && cd /tmp/o && git init -q -b design-shots
+          git config user.name rychmundgomez; git config user.email rychmundgomez@users.noreply.github.com
+          git add -A && git commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" design-shots

@@ -1,133 +1,117 @@
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import 'ui.dart';
 
-/// Trip progress drawn as a route: solid line for the part already
-/// travelled, dashed for what is left, with a pulsing node where the ride is.
-class TripStepper extends StatefulWidget {
-  const TripStepper({super.key, required this.status});
+/// Pickup ring, line, drop-off square, with a label and a place for each.
+class RouteRows extends StatelessWidget {
+  const RouteRows({
+    super.key,
+    required this.pickup,
+    required this.dropoff,
+    this.pickupLabel = 'Pickup',
+    this.dropoffLabel = 'Drop-off',
+    this.pickupTrailing,
+    this.dropoffTrailing,
+  });
 
-  final String status;
-
-  static const labels = ['Requested', 'Accepted', 'On the way', 'In trip', 'Complete'];
-
-  static int indexFor(String status) => switch (status) {
-        'requested' => 0,
-        'assigned' => 1,
-        'arriving' => 2,
-        'in_progress' => 3,
-        'completed' => 4,
-        _ => 0,
-      };
+  final String pickup;
+  final String dropoff;
+  final String pickupLabel;
+  final String dropoffLabel;
+  final String? pickupTrailing;
+  final String? dropoffTrailing;
 
   @override
-  State<TripStepper> createState() => _TripStepperState();
+  Widget build(BuildContext context) => Column(children: [
+        RouteStop(first: true, label: pickupLabel, trailing: pickupTrailing, child: _place(pickup)),
+        RouteStop(first: false, label: dropoffLabel, trailing: dropoffTrailing, child: _place(dropoff)),
+      ]);
+
+  Widget _place(String text) => Text(text, style: OkadaText.row, maxLines: 2, overflow: TextOverflow.ellipsis);
 }
 
-class _TripStepperState extends State<TripStepper> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
-  late final Animation<double> _pulse = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+class RouteStop extends StatelessWidget {
+  const RouteStop({super.key, required this.first, required this.label, required this.child, this.trailing});
+
+  final bool first;
+  final String label;
+  final Widget child;
+  final String? trailing;
 
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final labelStyle = Theme.of(context).textTheme.bodySmall ?? const TextStyle(fontSize: 11);
-    final index = TripStepper.indexFor(widget.status);
-    return LayoutBuilder(
-      builder: (context, constraints) => AnimatedBuilder(
-        animation: _pulse,
-        builder: (context, _) => CustomPaint(
-          size: Size(constraints.maxWidth, 56),
-          painter: _RoutePainter(index: index, pulse: _pulse.value, labelStyle: labelStyle),
+  Widget build(BuildContext context) => CustomPaint(
+        painter: _StopPainter(first),
+        child: Padding(
+          padding: EdgeInsets.only(left: 26, bottom: first ? 8 : 0),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: archivo(13.5, color: OkadaColors.muted, height: 1.35)),
+                child,
+              ]),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 10), Text(trailing!, style: OkadaText.money.copyWith(fontSize: 15))],
+          ]),
         ),
-      ),
-    );
-  }
+      );
 }
 
-class _RoutePainter extends CustomPainter {
-  _RoutePainter({required this.index, required this.pulse, required this.labelStyle});
-
-  final int index;
-  final double pulse;
-  final TextStyle labelStyle;
+class _StopPainter extends CustomPainter {
+  _StopPainter(this.first);
+  final bool first;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const labels = TripStepper.labels;
-    const pad = 32.0;
-    const y = 12.0;
-    final n = labels.length;
-    final step = (size.width - 2 * pad) / (n - 1);
-    double cx(int i) => pad + i * step;
-
-    final solid = Paint()
-      ..color = OkadaColors.terracotta
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final dashed = Paint()
-      ..color = OkadaColors.clay
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-
-    // Route segments between nodes.
-    for (var i = 0; i < n - 1; i++) {
-      final from = cx(i) + 12;
-      final to = cx(i + 1) - 12;
-      if (i < index) {
-        canvas.drawLine(Offset(from, y), Offset(to, y), solid);
-      } else {
-        for (var x = from; x < to; x += 9) {
-          canvas.drawLine(Offset(x, y), Offset((x + 4).clamp(from, to), y), dashed);
-        }
-      }
-    }
-
-    // Nodes and labels.
-    for (var i = 0; i < n; i++) {
-      final center = Offset(cx(i), y);
-      if (i < index) {
-        canvas.drawCircle(center, 8, Paint()..color = OkadaColors.terracotta);
-      } else if (i == index) {
-        canvas.drawCircle(
-          center,
-          10 + 5 * pulse,
-          Paint()..color = OkadaColors.terracotta.withValues(alpha: 0.28 * (1 - pulse) + 0.08),
-        );
-        canvas.drawCircle(center, 8, Paint()..color = OkadaColors.terracotta);
-        canvas.drawCircle(center, 3, Paint()..color = OkadaColors.sand);
-      } else {
-        canvas.drawCircle(
-          center,
-          7,
-          Paint()
-            ..color = OkadaColors.clay
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
-        );
-      }
-
-      final tp = TextPainter(
-        text: TextSpan(
-          text: labels[i],
-          style: labelStyle.copyWith(
-            fontSize: 11,
-            color: i <= index ? OkadaColors.ink : OkadaColors.clay,
-            fontWeight: i == index ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(cx(i) - tp.width / 2, y + 22));
+    const x = 6.0, y = 20.0;
+    final line = Paint()
+      ..color = OkadaColors.fieldBorder
+      ..strokeWidth = 1.6;
+    if (first) {
+      canvas.drawLine(const Offset(x, y + 10), Offset(x, size.height), line);
+      canvas.drawCircle(
+        const Offset(x, y),
+        4.2,
+        Paint()
+          ..color = OkadaColors.forest
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.8,
+      );
+    } else {
+      canvas.drawLine(const Offset(x, 0), const Offset(x, y - 9), line);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(x, y), width: 12, height: 12), const Radius.circular(2)),
+        Paint()..color = OkadaColors.ink,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_RoutePainter old) => old.index != index || old.pulse != pulse;
+  bool shouldRepaint(_StopPainter old) => old.first != first;
+}
+
+/// "Step 1 of 3" with one bar per step.
+class StepBar extends StatelessWidget {
+  const StepBar({super.key, required this.step, required this.total});
+  final int step;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          for (var i = 0; i < total; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: 5,
+                decoration: BoxDecoration(
+                  color: i < step ? OkadaColors.forest : OkadaColors.line,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 10),
+        Text('Step $step of $total', style: OkadaText.small),
+      ]);
 }
