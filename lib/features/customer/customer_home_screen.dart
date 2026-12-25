@@ -369,7 +369,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     setState(() {
       _dismissed.add(ride['id'] as String);
       _error = null;
-      if (places != null) (_pickup, _dropoff) = places;
+      if (places != null) {
+        _pickup = places.$1;
+        _dropoff = places.$2;
+      }
     });
     if (places != null) _requestRide();
   }
